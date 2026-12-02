@@ -1,0 +1,13 @@
+# Настройки для хостинга Amvera (amvera.ru): сборка по Dockerfile,
+# постоянное хранилище в /data (база SQLite и загруженные обложки), порт 3000.
+meta:
+  environment: docker
+  toolchain:
+    name: docker
+    version: latest
+build:
+  dockerfile: Dockerfile
+  skip: false
+run:
+  persistenceMount: /data
+  containerPort: 3000
