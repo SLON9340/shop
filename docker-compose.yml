@@ -1,0 +1,16 @@
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      # Внутри контейнера пути фиксированы; данные лежат в томе shop-data.
+      DATABASE_URL: file:/data/shop.db
+      UPLOAD_DIR: /data/uploads
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - shop-data:/data
+    restart: unless-stopped
+
+volumes:
+  shop-data:

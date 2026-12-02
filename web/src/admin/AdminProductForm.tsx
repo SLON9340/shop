@@ -1,0 +1,250 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { api, ApiError } from '../api';
+import { Cover } from '../components/Cover';
+import { ErrorBox, Loading } from '../components/States';
+import { kopecksToInput, parseRubToKopecks } from '../format';
+import { confirmDialog } from '../telegram';
+import type { Condition, Generation, Platform, Product } from '../types';
+
+interface FormState {
+  title: string;
+  platform: Platform;
+  generation: Generation | '';
+  genreName: string;
+  condition: Condition;
+  price: string;
+  stock: string;
+  description: string;
+  imageUrl: string;
+  isActive: boolean;
+}
+
+const EMPTY: FormState = {
+  title: '',
+  platform: 'playstation',
+  generation: 'PS5',
+  genreName: '',
+  condition: 'new',
+  price: '',
+  stock: '1',
+  description: '',
+  imageUrl: '',
+  isActive: true,
+};
+
+export function AdminProductForm() {
+  const { id } = useParams();
+  const isNew = !id;
+  const navigate = useNavigate();
+  const [form, setForm] = useState<FormState | null>(isNew ? EMPTY : null);
+  const [isDemo, setIsDemo] = useState(false);
+  const [genres, setGenres] = useState<{ id: number; name: string }[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    api<{ genres: { id: number; name: string }[] }>('/api/admin/genres')
+      .then((r) => setGenres(r.genres))
+      .catch(() => undefined);
+    if (isNew) return;
+    api<{ product: Product }>(`/api/admin/products/${encodeURIComponent(id)}`)
+      .then(({ product: p }) => {
+        setIsDemo(p.isDemo);
+        setForm({
+          title: p.title,
+          platform: p.platform,
+          generation: p.generation ?? '',
+          genreName: p.genre?.name ?? '',
+          condition: p.condition,
+          price: kopecksToInput(p.priceKopecks),
+          stock: String(p.stock),
+          description: p.description,
+          imageUrl: p.imageUrl ?? '',
+          isActive: p.isActive,
+        });
+      })
+      .catch((e: Error) => setLoadError(e.message));
+  }, [id, isNew]);
+
+  if (loadError) return <ErrorBox message={loadError} />;
+  if (!form) return <Loading />;
+
+  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
+
+  async function upload(file: File) {
+    if (file.size > 5 * 1024 * 1024) {
+      setErrors((e) => ({ ...e, imageUrl: 'Файл больше 5 МБ' }));
+      return;
+    }
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const r = await api<{ url: string }>('/api/admin/uploads', { form: fd, method: 'POST' });
+      set('imageUrl', r.url);
+      setErrors(({ imageUrl: _drop, ...rest }) => rest);
+    } catch (e) {
+      setErrors((er) => ({ ...er, imageUrl: (e as Error).message }));
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!form) return;
+    const errs: Record<string, string> = {};
+    const priceKopecks = parseRubToKopecks(form.price);
+    const stock = /^\d{1,6}$/.test(form.stock.trim()) ? Number(form.stock.trim()) : null;
+    if (!form.title.trim()) errs.title = 'Укажите название';
+    if (priceKopecks === null) errs.priceKopecks = 'Цена в рублях, например 2990 или 2990,50';
+    if (stock === null) errs.stock = 'Целое число от 0';
+    if (form.platform === 'playstation' && !form.generation) errs.generation = 'Выберите поколение';
+    setErrors(errs);
+    if (Object.keys(errs).length) return;
+
+    setBusy(true);
+    setFormError(null);
+    const body = {
+      title: form.title,
+      platform: form.platform,
+      generation: form.platform === 'playstation' ? form.generation : null,
+      genreName: form.genreName || null,
+      condition: form.condition,
+      priceKopecks,
+      stock,
+      description: form.description,
+      imageUrl: form.imageUrl.trim() || null,
+      isActive: form.isActive,
+    };
+    try {
+      if (isNew) await api('/api/admin/products', { body });
+      else await api(`/api/admin/products/${id}`, { method: 'PUT', body });
+      navigate('/admin', { replace: true });
+    } catch (err) {
+      if (err instanceof ApiError && err.details?.fields) setErrors(err.details.fields);
+      setFormError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!(await confirmDialog('Удалить товар? Если он есть в заказах, он будет скрыт из каталога, а история заказов сохранится.'))) return;
+    setBusy(true);
+    try {
+      await api(`/api/admin/products/${id}`, { method: 'DELETE' });
+      navigate('/admin', { replace: true });
+    } catch (e) {
+      setFormError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="card form" onSubmit={submit} noValidate>
+      <h1 className="page-title">{isNew ? 'Новый товар' : 'Редактирование'}</h1>
+      {isDemo && <div className="notice notice-warning">Это тестовый товар. Замените данные реальными или удалите его.</div>}
+
+      <label className="field">
+        <span className="label">Название *</span>
+        <input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} maxLength={150} />
+        {errors.title && <span className="field-error">{errors.title}</span>}
+      </label>
+
+      <div className="row">
+        <label className="field">
+          <span className="label">Платформа *</span>
+          <select className="input" value={form.platform} onChange={(e) => set('platform', e.target.value as Platform)}>
+            <option value="playstation">PlayStation</option>
+            <option value="switch">Nintendo Switch</option>
+          </select>
+        </label>
+        {form.platform === 'playstation' && (
+          <label className="field">
+            <span className="label">Поколение *</span>
+            <select className="input" value={form.generation} onChange={(e) => set('generation', e.target.value as Generation)}>
+              <option value="">—</option>
+              <option value="PS4">PS4</option>
+              <option value="PS5">PS5</option>
+            </select>
+            {errors.generation && <span className="field-error">{errors.generation}</span>}
+          </label>
+        )}
+      </div>
+
+      <div className="row">
+        <label className="field">
+          <span className="label">Жанр</span>
+          <input className="input" list="genres" value={form.genreName} onChange={(e) => set('genreName', e.target.value)} maxLength={50} placeholder="Например, Гонки" />
+          <datalist id="genres">
+            {genres.map((g) => (
+              <option key={g.id} value={g.name} />
+            ))}
+          </datalist>
+        </label>
+        <label className="field">
+          <span className="label">Состояние *</span>
+          <select className="input" value={form.condition} onChange={(e) => set('condition', e.target.value as Condition)}>
+            <option value="new">Новый</option>
+            <option value="used">Б/у</option>
+          </select>
+        </label>
+      </div>
+
+      <div className="row">
+        <label className="field">
+          <span className="label">Цена, ₽ *</span>
+          <input className="input" inputMode="decimal" value={form.price} onChange={(e) => set('price', e.target.value)} placeholder="2990" />
+          {errors.priceKopecks && <span className="field-error">{errors.priceKopecks}</span>}
+        </label>
+        <label className="field">
+          <span className="label">В наличии, шт. *</span>
+          <input className="input" inputMode="numeric" value={form.stock} onChange={(e) => set('stock', e.target.value)} />
+          {errors.stock && <span className="field-error">{errors.stock}</span>}
+        </label>
+      </div>
+
+      <label className="field">
+        <span className="label">Описание</span>
+        <textarea className="input" rows={4} value={form.description} onChange={(e) => set('description', e.target.value)} maxLength={3000} />
+      </label>
+
+      <div className="field">
+        <span className="label">Обложка</span>
+        <div className="cover-edit">
+          <Cover product={{ title: form.title || 'Без названия', platform: form.platform, generation: form.generation || null, imageUrl: form.imageUrl || null }} size="thumb" />
+          <div className="stack">
+            <input className="input" value={form.imageUrl} onChange={(e) => set('imageUrl', e.target.value)} placeholder="https://… или загрузите файл" aria-label="URL обложки" />
+            <label className="btn btn-secondary btn-sm file-btn">
+              {uploading ? 'Загрузка…' : 'Загрузить файл (JPEG/PNG/WebP, до 5 МБ)'}
+              <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+            </label>
+          </div>
+        </div>
+        {errors.imageUrl && <span className="field-error">{errors.imageUrl}</span>}
+        <span className="muted small">Используйте свои фотографии или изображения, на которые у вас есть права.</span>
+      </div>
+
+      <label className="check">
+        <input type="checkbox" checked={form.isActive} onChange={(e) => set('isActive', e.target.checked)} />
+        Показывать в каталоге
+      </label>
+
+      {formError && <div className="notice notice-error">{formError}</div>}
+
+      <button type="submit" className="btn btn-primary btn-block" disabled={busy || uploading}>
+        {busy ? 'Сохранение…' : 'Сохранить'}
+      </button>
+      {!isNew && (
+        <button type="button" className="btn btn-danger btn-block" disabled={busy} onClick={remove}>
+          Удалить товар
+        </button>
+      )}
+    </form>
+  );
+}

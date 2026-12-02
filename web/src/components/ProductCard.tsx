@@ -1,0 +1,51 @@
+import { Link } from 'react-router-dom';
+import { useCart } from '../cart';
+import { formatRub } from '../format';
+import { CONDITION_LABEL, platformLabel } from '../labels';
+import { haptic } from '../telegram';
+import type { Product } from '../types';
+import { Cover } from './Cover';
+
+export function StockText({ stock }: { stock: number }) {
+  if (stock <= 0) return <span className="stock stock-out">Нет в наличии</span>;
+  return <span className={`stock ${stock <= 2 ? 'stock-low' : ''}`}>В наличии: {stock} шт.</span>;
+}
+
+export function ProductCard({ product }: { product: Product }) {
+  const cart = useCart();
+  const inCart = cart.quantityOf(product.id);
+  const canAdd = product.stock > 0 && inCart < product.stock;
+
+  return (
+    <article className="card product-card">
+      <Link to={`/product/${product.id}`} className="product-link">
+        <Cover product={product} />
+        <div className="product-body">
+          <div className="badges">
+            <span className={`badge badge-${product.platform}`}>{platformLabel(product)}</span>
+            <span className="badge">{CONDITION_LABEL[product.condition]}</span>
+            {product.isDemo && <span className="badge badge-demo">Тестовый товар</span>}
+          </div>
+          <h3 className="product-title">{product.title}</h3>
+          {product.genre && <div className="muted small">{product.genre.name}</div>}
+          {product.description && <p className="product-desc">{product.description}</p>}
+          <div className="price">{formatRub(product.priceKopecks)}</div>
+          <StockText stock={product.stock} />
+        </div>
+      </Link>
+      <div className="product-actions">
+        <button
+          type="button"
+          className={`btn btn-block ${inCart ? 'btn-secondary' : 'btn-primary'}`}
+          disabled={!canAdd}
+          onClick={() => {
+            cart.add(product);
+            haptic('light');
+          }}
+        >
+          {product.stock <= 0 ? 'Нет в наличии' : inCart ? `В корзине: ${inCart}${canAdd ? ' · ещё' : ''}` : 'Добавить в корзину'}
+        </button>
+      </div>
+    </article>
+  );
+}

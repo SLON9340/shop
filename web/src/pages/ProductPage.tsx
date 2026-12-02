@@ -1,0 +1,99 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { api, ApiError } from '../api';
+import { useCart } from '../cart';
+import { BottomAction } from '../components/BottomAction';
+import { Cover } from '../components/Cover';
+import { StockText } from '../components/ProductCard';
+import { Stepper } from '../components/Stepper';
+import { Empty, ErrorBox, Loading } from '../components/States';
+import { formatRub } from '../format';
+import { CONDITION_LABEL, platformLabel } from '../labels';
+import { useShop } from '../shop';
+import { haptic, openSellerChat } from '../telegram';
+import type { Product } from '../types';
+
+export function ProductPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const cart = useCart();
+  const { config } = useShop();
+  const [product, setProduct] = useState<Product | null>(null);
+  const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
+
+  const load = useCallback(() => {
+    setError(null);
+    api<{ product: Product }>(`/api/products/${encodeURIComponent(id ?? '')}`)
+      .then((r) => {
+        setProduct(r.product);
+        cart.syncStock(r.product.id, r.product.stock, r.product.priceKopecks);
+      })
+      .catch((e: Error) => setError({ message: e.message, notFound: e instanceof ApiError && (e.status === 404 || e.status === 400) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (error?.notFound) return <Empty icon="🕹️" title="Товар не найден">{<p className="muted">Возможно, его сняли с продажи.</p>}</Empty>;
+  if (error) return <ErrorBox message={error.message} onRetry={load} />;
+  if (!product) return <Loading />;
+
+  const inCart = cart.quantityOf(product.id);
+  const outOfStock = product.stock <= 0;
+
+  return (
+    <div className="page product-page">
+      <Cover product={product} size="large" />
+      <div className="card">
+        <div className="badges">
+          <span className={`badge badge-${product.platform}`}>{platformLabel(product)}</span>
+          <span className="badge">{CONDITION_LABEL[product.condition]}</span>
+          {product.isDemo && <span className="badge badge-demo">Тестовый товар</span>}
+        </div>
+        <h1 className="product-page-title">{product.title}</h1>
+        <div className="price price-lg">{formatRub(product.priceKopecks)}</div>
+        <StockText stock={product.stock} />
+
+        <dl className="specs">
+          <dt>Платформа</dt>
+          <dd>{platformLabel(product)}</dd>
+          <dt>Жанр</dt>
+          <dd>{product.genre?.name ?? '—'}</dd>
+          <dt>Состояние</dt>
+          <dd>{CONDITION_LABEL[product.condition]}</dd>
+          <dt>Формат</dt>
+          <dd>{product.platform === 'switch' ? 'Картридж' : 'Диск'}</dd>
+        </dl>
+
+        {product.description && <p className="description">{product.description}</p>}
+
+        {inCart > 0 && (
+          <div className="in-cart-row">
+            <span>В корзине</span>
+            <Stepper value={inCart} min={0} max={product.stock} onChange={(v) => cart.setQuantity(product.id, v)} />
+          </div>
+        )}
+        {inCart > 0 && inCart >= product.stock && <p className="muted small">Это всё, что есть в наличии.</p>}
+
+        {config?.sellerUsername && (
+          <button type="button" className="btn btn-secondary btn-block" onClick={() => openSellerChat(config.sellerUsername)}>
+            💬 Задать вопрос продавцу
+          </button>
+        )}
+      </div>
+
+      <BottomAction
+        text={outOfStock ? 'Нет в наличии' : inCart ? `Перейти в корзину · ${cart.count} шт.` : `Добавить в корзину · ${formatRub(product.priceKopecks)}`}
+        disabled={outOfStock}
+        onClick={() => {
+          if (inCart) navigate('/cart');
+          else {
+            cart.add(product);
+            haptic('success');
+          }
+        }}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,118 @@
+import path from 'node:path';
+
+/**
+ * Конфигурация читается только из переменных окружения.
+ * Секреты (токен бота, пароль администратора, ключ сессий) никогда не попадают во фронтенд.
+ */
+export interface AppConfig {
+  port: number;
+  host: string;
+  /** Путь к файлу SQLite. DATABASE_URL вида file:./data/shop.db или просто путь. */
+  databasePath: string;
+  uploadDir: string;
+  /** Каталог собранного фронтенда (web/dist). Если не существует — статика не раздаётся. */
+  webDistDir: string | null;
+  appUrl: string | null;
+
+  botToken: string | null;
+  /** Chat ID, куда бот шлёт уведомления о заказах (обычно Telegram ID владельца). */
+  ownerChatId: string | null;
+  /** Telegram ID администраторов (через запятую). */
+  adminTelegramIds: Set<number>;
+  /** Резервный вход в админку из обычного браузера. Пусто — вход по паролю отключён. */
+  adminPassword: string | null;
+  sessionSecret: string | null;
+
+  initDataMaxAgeSec: number;
+  /** Разрешить заказы без Telegram (из обычного браузера). */
+  allowAnonymousOrders: boolean;
+  lowStockThreshold: number;
+
+  shopName: string;
+  shopDescription: string;
+  /** Username главного администратора без @: связь с продавцом и оплата заказа. */
+  sellerUsername: string;
+
+  trustProxy: boolean;
+  logLevel: string;
+}
+
+export const DEFAULT_SHOP_NAME = 'OPENGAMER';
+export const DEFAULT_SELLER_USERNAME = 'Opengamer555';
+
+function str(env: NodeJS.ProcessEnv, key: string): string | null {
+  const v = env[key]?.trim();
+  return v ? v : null;
+}
+
+function int(env: NodeJS.ProcessEnv, key: string, def: number): number {
+  const v = str(env, key);
+  if (v === null) return def;
+  const n = Number(v);
+  if (!Number.isInteger(n)) throw new Error(`Переменная ${key} должна быть целым числом`);
+  return n;
+}
+
+function bool(env: NodeJS.ProcessEnv, key: string, def: boolean): boolean {
+  const v = str(env, key);
+  if (v === null) return def;
+  return ['1', 'true', 'yes', 'on'].includes(v.toLowerCase());
+}
+
+export function parseDatabasePath(url: string): string {
+  if (url === ':memory:') return url;
+  return url.startsWith('file:') ? url.slice('file:'.length) : url;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const adminIds = (str(env, 'ADMIN_TELEGRAM_IDS') ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => {
+      const n = Number(s);
+      if (!Number.isSafeInteger(n) || n <= 0) throw new Error(`Некорректный ID в ADMIN_TELEGRAM_IDS: ${s}`);
+      return n;
+    });
+
+  const adminPassword = str(env, 'ADMIN_PASSWORD');
+  const sessionSecret = str(env, 'SESSION_SECRET');
+  if (adminPassword) {
+    if (adminPassword.length < 12) throw new Error('ADMIN_PASSWORD должен быть не короче 12 символов');
+    if (!sessionSecret || sessionSecret.length < 32) {
+      throw new Error('Для входа по паролю задайте SESSION_SECRET длиной не менее 32 символов');
+    }
+  }
+
+  // Главный администратор: в его личные сообщения покупатель переходит для оплаты заказа.
+  const sellerUsername = (str(env, 'SELLER_TELEGRAM_USERNAME') ?? DEFAULT_SELLER_USERNAME).replace(/^@/, '');
+  if (!/^[A-Za-z0-9_]{4,32}$/.test(sellerUsername)) {
+    throw new Error('SELLER_TELEGRAM_USERNAME должен быть корректным username Telegram');
+  }
+
+  const webDist = str(env, 'WEB_DIST_DIR') ?? path.resolve(process.cwd(), '../web/dist');
+
+  return {
+    port: int(env, 'PORT', 3000),
+    host: str(env, 'HOST') ?? '0.0.0.0',
+    databasePath: parseDatabasePath(str(env, 'DATABASE_URL') ?? 'file:./data/shop.db'),
+    uploadDir: path.resolve(str(env, 'UPLOAD_DIR') ?? './data/uploads'),
+    webDistDir: webDist,
+    appUrl: str(env, 'APP_URL'),
+    botToken: str(env, 'TELEGRAM_BOT_TOKEN'),
+    ownerChatId: str(env, 'OWNER_CHAT_ID'),
+    adminTelegramIds: new Set(adminIds),
+    adminPassword,
+    sessionSecret,
+    initDataMaxAgeSec: int(env, 'INIT_DATA_MAX_AGE_SEC', 24 * 60 * 60),
+    allowAnonymousOrders: bool(env, 'ALLOW_ANONYMOUS_ORDERS', true),
+    lowStockThreshold: int(env, 'LOW_STOCK_THRESHOLD', 2),
+    shopName: str(env, 'SHOP_NAME') ?? DEFAULT_SHOP_NAME,
+    shopDescription:
+      str(env, 'SHOP_DESCRIPTION') ??
+      'Физические диски и картриджи для PlayStation и Nintendo Switch. Заказ подтверждает продавец.',
+    sellerUsername,
+    trustProxy: bool(env, 'TRUST_PROXY', false),
+    logLevel: str(env, 'LOG_LEVEL') ?? 'info',
+  };
+}
