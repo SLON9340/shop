@@ -69,3 +69,71 @@ export interface AdminOrder extends PublicOrder {
   telegram: { id: number; username: string | null } | null;
   history?: { fromStatus: OrderStatus | null; toStatus: OrderStatus; changedBy: string; note: string; createdAt: string }[];
 }
+
+/** Товар в админке: дополнительно закупочная цена (покупателям не отдаётся). */
+export interface AdminProduct extends Product {
+  purchasePriceKopecks: number | null;
+}
+
+export type ReceiptAction = 'add_stock' | 'create' | 'skip';
+export type MatchKind = 'alias' | 'exact' | 'similar' | 'none' | 'manual';
+
+export interface ReceiptProductBrief {
+  id: number;
+  title: string;
+  platform: Platform;
+  generation: Generation | null;
+  stock: number;
+  priceKopecks: number;
+  purchasePriceKopecks: number | null;
+  imageUrl: string | null;
+  isActive: boolean;
+}
+
+export interface ReceiptItem {
+  id: number;
+  position: number;
+  rawText: string;
+  sourceTitle: string;
+  title: string;
+  quantity: number;
+  unitCostKopecks: number;
+  action: ReceiptAction;
+  productId: number | null;
+  product: ReceiptProductBrief | null;
+  suggestedProduct: ReceiptProductBrief | null;
+  matchKind: MatchKind;
+  platform: Platform | null;
+  generation: Generation | null;
+  condition: Condition;
+  genreName: string | null;
+  salePriceKopecks: number | null;
+  imageUrl: string | null;
+  publish: boolean;
+}
+
+export interface ReceiptHeader {
+  id: number;
+  status: 'draft' | 'applied';
+  source: 'upload' | 'telegram' | 'manual';
+  supplierName: string;
+  documentNumber: string;
+  documentDate: string;
+  documentTotalKopecks: number | null;
+  originalFilename: string | null;
+  hasFile: boolean;
+  warnings: string[];
+  note: string;
+  createdAt: string;
+  appliedAt: string | null;
+}
+
+export interface Receipt extends ReceiptHeader {
+  items: ReceiptItem[];
+}
+
+export interface ReceiptListItem extends ReceiptHeader {
+  itemsCount: number;
+  units: number;
+  totalCostKopecks: number;
+}

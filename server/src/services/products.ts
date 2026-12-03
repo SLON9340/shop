@@ -21,6 +21,7 @@ export interface ProductRow {
   is_active: number;
   is_demo: number;
   updated_at: string;
+  purchase_price_kopecks: number | null;
 }
 
 export interface ProductDto {
@@ -39,6 +40,12 @@ export interface ProductDto {
   updatedAt: string;
 }
 
+/** Для администраторов: дополнительно закупочная цена. Покупателям не отдаётся никогда. */
+export interface AdminProductDto extends ProductDto {
+  purchasePriceKopecks: number | null;
+}
+
+/** Публичное представление товара: только явно перечисленные поля, без закупочной цены. */
 export function toProductDto(r: ProductRow): ProductDto {
   return {
     id: r.id,
@@ -57,8 +64,12 @@ export function toProductDto(r: ProductRow): ProductDto {
   };
 }
 
+export function toAdminProductDto(r: ProductRow): AdminProductDto {
+  return { ...toProductDto(r), purchasePriceKopecks: r.purchase_price_kopecks };
+}
+
 const SELECT = `SELECT p.id, p.title, p.platform, p.generation, p.genre_id, g.name AS genre_name, p.condition,
-  p.price_kopecks, p.stock, p.description, p.image_url, p.is_active, p.is_demo, p.updated_at
+  p.price_kopecks, p.stock, p.description, p.image_url, p.is_active, p.is_demo, p.updated_at, p.purchase_price_kopecks
   FROM products p LEFT JOIN genres g ON g.id = p.genre_id`;
 
 export interface ProductFilter {
@@ -73,7 +84,7 @@ export interface ProductFilter {
   lowStockMax?: number;
 }
 
-export function listProducts(db: DB, f: ProductFilter): ProductDto[] {
+function queryProducts(db: DB, f: ProductFilter): ProductRow[] {
   const where: string[] = ['p.deleted_at IS NULL'];
   const args: (string | number)[] = [];
   if (!f.includeInactive) where.push('p.is_active = 1');
@@ -107,14 +118,33 @@ export function listProducts(db: DB, f: ProductFilter): ProductDto[] {
     args.push(f.lowStockMax);
   }
   const sql = `${SELECT} WHERE ${where.join(' AND ')} ORDER BY (p.stock > 0) DESC, p.title COLLATE NOCASE LIMIT 500`;
-  return (db.prepare(sql).all(...args) as ProductRow[]).map(toProductDto);
+  return db.prepare(sql).all(...args) as ProductRow[];
 }
 
-export function getProduct(db: DB, id: number, includeInactive = false): ProductDto | null {
-  const row = db
+/** Каталог для покупателей. */
+export function listProducts(db: DB, f: Omit<ProductFilter, 'includeInactive'>): ProductDto[] {
+  return queryProducts(db, { ...f, includeInactive: false }).map(toProductDto);
+}
+
+/** Список для админки (включая скрытые товары и закупочные цены). */
+export function listAdminProducts(db: DB, f: ProductFilter): AdminProductDto[] {
+  return queryProducts(db, { ...f, includeInactive: true }).map(toAdminProductDto);
+}
+
+function getProductRow(db: DB, id: number, includeInactive: boolean): ProductRow | undefined {
+  return db
     .prepare(`${SELECT} WHERE p.id = ? AND p.deleted_at IS NULL ${includeInactive ? '' : 'AND p.is_active = 1'}`)
     .get(id) as ProductRow | undefined;
+}
+
+export function getProduct(db: DB, id: number): ProductDto | null {
+  const row = getProductRow(db, id, false);
   return row ? toProductDto(row) : null;
+}
+
+export function getAdminProduct(db: DB, id: number): AdminProductDto | null {
+  const row = getProductRow(db, id, true);
+  return row ? toAdminProductDto(row) : null;
 }
 
 export function listGenres(db: DB, onlyUsed: boolean): { id: number; name: string }[] {
@@ -146,16 +176,18 @@ export interface ProductInput {
   imageUrl: string | null;
   isActive: boolean;
   isDemo?: boolean;
+  /** undefined — не менять (при редактировании), null — не указана. */
+  purchasePriceKopecks?: number | null;
 }
 
-export function createProduct(db: DB, input: ProductInput): ProductDto {
+export function createProduct(db: DB, input: ProductInput): AdminProductDto {
   return db.transaction(() => {
     const genreId = input.genreName ? upsertGenre(db, input.genreName) : null;
     const info = db
       .prepare(
         `INSERT INTO products (title, title_search, platform, generation, genre_id, condition, price_kopecks, stock,
-           description, image_url, is_active, is_demo)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           description, image_url, is_active, is_demo, purchase_price_kopecks)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.title,
@@ -170,18 +202,20 @@ export function createProduct(db: DB, input: ProductInput): ProductDto {
         input.imageUrl,
         input.isActive ? 1 : 0,
         input.isDemo ? 1 : 0,
+        input.purchasePriceKopecks ?? null,
       );
-    return getProduct(db, Number(info.lastInsertRowid), true)!;
+    return getAdminProduct(db, Number(info.lastInsertRowid))!;
   })();
 }
 
-export function updateProduct(db: DB, id: number, input: ProductInput): ProductDto {
+export function updateProduct(db: DB, id: number, input: ProductInput): AdminProductDto {
   return db.transaction(() => {
     const genreId = input.genreName ? upsertGenre(db, input.genreName) : null;
     const info = db
       .prepare(
         `UPDATE products SET title = ?, title_search = ?, platform = ?, generation = ?, genre_id = ?, condition = ?,
            price_kopecks = ?, stock = ?, description = ?, image_url = ?, is_active = ?,
+           purchase_price_kopecks = CASE WHEN ? THEN ? ELSE purchase_price_kopecks END,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE id = ? AND deleted_at IS NULL`,
       )
@@ -197,17 +231,23 @@ export function updateProduct(db: DB, id: number, input: ProductInput): ProductD
         input.description,
         input.imageUrl,
         input.isActive ? 1 : 0,
+        input.purchasePriceKopecks !== undefined ? 1 : 0,
+        input.purchasePriceKopecks ?? null,
         id,
       );
     if (info.changes === 0) throw new HttpError(404, 'NOT_FOUND', 'Товар не найден');
-    return getProduct(db, id, true)!;
+    return getAdminProduct(db, id)!;
   })();
 }
 
 /** Быстрое изменение цены/остатка из списка товаров. */
-export function patchProduct(db: DB, id: number, patch: { priceKopecks?: number; stock?: number; isActive?: boolean }) {
+export function patchProduct(
+  db: DB,
+  id: number,
+  patch: { priceKopecks?: number; stock?: number; isActive?: boolean; purchasePriceKopecks?: number | null },
+): AdminProductDto {
   const sets: string[] = [];
-  const args: number[] = [];
+  const args: (number | null)[] = [];
   if (patch.priceKopecks !== undefined) {
     sets.push('price_kopecks = ?');
     args.push(patch.priceKopecks);
@@ -220,6 +260,10 @@ export function patchProduct(db: DB, id: number, patch: { priceKopecks?: number;
     sets.push('is_active = ?');
     args.push(patch.isActive ? 1 : 0);
   }
+  if (patch.purchasePriceKopecks !== undefined) {
+    sets.push('purchase_price_kopecks = ?');
+    args.push(patch.purchasePriceKopecks);
+  }
   if (sets.length === 0) throw new HttpError(400, 'EMPTY_PATCH', 'Нет изменений');
   const info = db
     .prepare(
@@ -228,7 +272,7 @@ export function patchProduct(db: DB, id: number, patch: { priceKopecks?: number;
     )
     .run(...args, id);
   if (info.changes === 0) throw new HttpError(404, 'NOT_FOUND', 'Товар не найден');
-  return getProduct(db, id, true)!;
+  return getAdminProduct(db, id)!;
 }
 
 /** Товар без заказов удаляется полностью, иначе — мягко (история заказов сохраняется). */

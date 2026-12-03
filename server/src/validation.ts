@@ -87,6 +87,7 @@ export const productInputSchema = z
     description: text(0, 3000, true).optional().default(''),
     imageUrl: z.union([imageUrlSchema, z.literal(''), z.null()]).optional(),
     isActive: z.boolean().optional().default(true),
+    purchasePriceKopecks: z.number().int().min(0).max(MAX_KOPECKS).nullable().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.platform === 'playstation' && !v.generation) {
@@ -104,6 +105,7 @@ export const productPatchSchema = z.object({
   priceKopecks: z.number().int().min(0).max(MAX_KOPECKS).optional(),
   stock: z.number().int().min(0).max(100_000).optional(),
   isActive: z.boolean().optional(),
+  purchasePriceKopecks: z.number().int().min(0).max(MAX_KOPECKS).nullable().optional(),
 });
 
 export const adminProductQuerySchema = z.object({
@@ -124,3 +126,38 @@ export const statusChangeSchema = z.object({
 });
 
 export const loginSchema = z.object({ password: z.string().min(1).max(200) });
+
+const optionalImage = z.union([imageUrlSchema, z.literal(''), z.null()]).optional().transform((v) => (v ? v : null));
+
+export const receiptItemSchema = z
+  .object({
+    title: text(1, 150),
+    sourceTitle: z.string().max(300).optional().default(''),
+    rawText: z.string().max(1000).optional().default(''),
+    quantity: z.number().int().min(1).max(100_000),
+    unitCostKopecks: z.number().int().min(0).max(MAX_KOPECKS),
+    action: z.enum(['add_stock', 'create', 'skip']),
+    productId: id.nullable().optional().default(null),
+    suggestedProductId: id.nullable().optional().default(null),
+    matchKind: z.enum(['alias', 'exact', 'similar', 'none', 'manual']).optional().default('manual'),
+    platform: z.enum(['playstation', 'switch']).nullable().optional().default(null),
+    generation: z.enum(['PS4', 'PS5']).nullable().optional().default(null),
+    condition: z.enum(['new', 'used']).optional().default('new'),
+    genreName: text(0, 50).nullable().optional().transform((v) => (v ? v : null)),
+    salePriceKopecks: z.number().int().min(0).max(MAX_KOPECKS).nullable().optional().default(null),
+    imageUrl: optionalImage,
+    publish: z.boolean().optional().default(true),
+  })
+  .transform((v) => ({
+    ...v,
+    generation: v.platform === 'playstation' ? v.generation : null,
+    genreName: v.genreName ?? null,
+  }));
+
+export const receiptSaveSchema = z.object({
+  supplierName: text(0, 150).optional().default(''),
+  documentNumber: text(0, 60).optional().default(''),
+  documentDate: text(0, 30).optional().default(''),
+  note: text(0, 1000, true).optional().default(''),
+  items: z.array(receiptItemSchema).max(300),
+});

@@ -10,6 +10,8 @@ export interface AppConfig {
   /** Путь к файлу SQLite. DATABASE_URL вида file:./data/shop.db или просто путь. */
   databasePath: string;
   uploadDir: string;
+  /** Каталог для PDF-накладных. Не раздаётся наружу. По умолчанию — рядом с UPLOAD_DIR. */
+  receiptsDir: string;
   /** Каталог собранного фронтенда (web/dist). Если не существует — статика не раздаётся. */
   webDistDir: string | null;
   appUrl: string | null;
@@ -17,6 +19,8 @@ export interface AppConfig {
   botToken: string | null;
   /** Chat ID, куда бот шлёт уведомления о заказах (обычно Telegram ID владельца). */
   ownerChatId: string | null;
+  /** Принимать сообщения боту (накладные от администраторов, /start) через вебхук. Нужны TELEGRAM_BOT_TOKEN и https APP_URL. */
+  telegramWebhook: boolean;
   /** Telegram ID администраторов (через запятую). */
   adminTelegramIds: Set<number>;
   /** Резервный вход в админку из обычного браузера. Пусто — вход по паролю отключён. */
@@ -90,17 +94,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error('SELLER_TELEGRAM_USERNAME должен быть корректным username Telegram');
   }
 
+  const uploadDir = path.resolve(str(env, 'UPLOAD_DIR') ?? './data/uploads');
   const webDist = str(env, 'WEB_DIST_DIR') ?? path.resolve(process.cwd(), '../web/dist');
 
   return {
     port: int(env, 'PORT', 3000),
     host: str(env, 'HOST') ?? '0.0.0.0',
     databasePath: parseDatabasePath(str(env, 'DATABASE_URL') ?? 'file:./data/shop.db'),
-    uploadDir: path.resolve(str(env, 'UPLOAD_DIR') ?? './data/uploads'),
+    uploadDir,
+    receiptsDir: path.resolve(str(env, 'RECEIPTS_DIR') ?? path.join(path.dirname(uploadDir), 'receipts')),
     webDistDir: webDist,
     appUrl: str(env, 'APP_URL'),
     botToken: str(env, 'TELEGRAM_BOT_TOKEN'),
     ownerChatId: str(env, 'OWNER_CHAT_ID'),
+    telegramWebhook: bool(env, 'TELEGRAM_WEBHOOK', true),
     adminTelegramIds: new Set(adminIds),
     adminPassword,
     sessionSecret,

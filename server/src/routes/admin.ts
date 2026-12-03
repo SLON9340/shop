@@ -5,13 +5,24 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppContext } from '../app.js';
 import { checkAdminPassword, createAdminSession, RateLimiter, requireAdmin } from '../auth.js';
 import { HttpError } from '../errors.js';
+import {
+  applyReceipt,
+  createManualReceipt,
+  createReceiptFromPdf,
+  deleteDraftReceipt,
+  getReceipt,
+  listReceipts,
+  receiptFilePath,
+  saveReceipt,
+} from '../services/receipts.js';
+import { MAX_RECEIPT_BYTES } from '../telegram/bot.js';
 import { changeOrderStatus, getOrder, listOrders, STATUS_TRANSITIONS } from '../services/orders.js';
 import {
   createProduct,
   deleteProduct,
-  getProduct,
+  getAdminProduct,
+  listAdminProducts,
   listGenres,
-  listProducts,
   patchProduct,
   updateProduct,
 } from '../services/products.js';
@@ -22,6 +33,7 @@ import {
   orderQuerySchema,
   productInputSchema,
   productPatchSchema,
+  receiptSaveSchema,
   statusChangeSchema,
 } from '../validation.js';
 
@@ -58,7 +70,7 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
     const counts = db.prepare('SELECT status, COUNT(*) AS c FROM orders GROUP BY status').all() as { status: string; c: number }[];
     return {
       lowStockThreshold: config.lowStockThreshold,
-      lowStock: listProducts(db, { includeInactive: true, lowStockMax: config.lowStockThreshold }),
+      lowStock: listAdminProducts(db, { lowStockMax: config.lowStockThreshold }),
       orderCounts: Object.fromEntries(counts.map((r) => [r.status, r.c])),
       notificationsEnabled: Boolean(config.botToken && config.ownerChatId),
     };
@@ -74,9 +86,8 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
     const q = adminProductQuerySchema.parse(req.query);
     return {
       lowStockThreshold: config.lowStockThreshold,
-      products: listProducts(db, {
+      products: listAdminProducts(db, {
         q: q.q || undefined,
-        includeInactive: true,
         lowStockMax: q.lowStock ? config.lowStockThreshold : undefined,
       }),
     };
@@ -85,7 +96,7 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get('/api/admin/products/:id', async (req) => {
     admin(req);
     const { id } = idParamSchema.parse(req.params);
-    const product = getProduct(db, id, true);
+    const product = getAdminProduct(db, id);
     if (!product) throw new HttpError(404, 'NOT_FOUND', 'Товар не найден');
     return { product };
   });
@@ -156,5 +167,78 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
     const { status, note } = statusChangeSchema.parse(req.body);
     const order = changeOrderStatus(db, id, status, actor, note);
     return { order, allowedTransitions: STATUS_TRANSITIONS[order.status] };
+  });
+
+  // ---------------------------------------------------------------- поступления от поставщиков
+
+  app.get('/api/admin/receipts', async (req) => {
+    admin(req);
+    return { receipts: listReceipts(db) };
+  });
+
+  app.post('/api/admin/receipts', async (req, reply) => {
+    const actor = admin(req);
+    reply.code(201);
+    return { receipt: getReceipt(db, createManualReceipt(db, actor)) };
+  });
+
+  app.post('/api/admin/receipts/upload', async (req, reply) => {
+    const actor = admin(req);
+    const file = await req.file({ limits: { fileSize: MAX_RECEIPT_BYTES, files: 1 } });
+    if (!file) throw new HttpError(400, 'NO_FILE', 'Файл не передан');
+    const buf = await file.toBuffer().catch(() => {
+      throw new HttpError(413, 'FILE_TOO_LARGE', 'Файл больше 10 МБ');
+    });
+    const created = await createReceiptFromPdf(db, config.receiptsDir, buf, {
+      filename: file.filename || null,
+      source: 'upload',
+      actor,
+    });
+    reply.code(created.duplicate ? 200 : 201);
+    return { result: created };
+  });
+
+  app.get('/api/admin/receipts/:id', async (req) => {
+    admin(req);
+    const { id } = idParamSchema.parse(req.params);
+    const receipt = getReceipt(db, id);
+    if (!receipt) throw new HttpError(404, 'NOT_FOUND', 'Поступление не найдено');
+    return { receipt };
+  });
+
+  app.put('/api/admin/receipts/:id', { bodyLimit: 2 * 1024 * 1024 }, async (req) => {
+    admin(req);
+    const { id } = idParamSchema.parse(req.params);
+    const { items, ...header } = receiptSaveSchema.parse(req.body);
+    return { receipt: saveReceipt(db, id, header, items) };
+  });
+
+  app.post('/api/admin/receipts/:id/apply', async (req) => {
+    const actor = admin(req);
+    const { id } = idParamSchema.parse(req.params);
+    const result = applyReceipt(db, id, actor);
+    return { result, receipt: getReceipt(db, id) };
+  });
+
+  app.delete('/api/admin/receipts/:id', async (req) => {
+    admin(req);
+    const { id } = idParamSchema.parse(req.params);
+    await deleteDraftReceipt(db, config.receiptsDir, id);
+    return { ok: true };
+  });
+
+  app.get('/api/admin/receipts/:id/file', async (req, reply) => {
+    admin(req);
+    const { id } = idParamSchema.parse(req.params);
+    const f = receiptFilePath(db, config.receiptsDir, id);
+    if (!f) throw new HttpError(404, 'NOT_FOUND', 'Файл не найден');
+    const buf = await fs.readFile(f.path).catch(() => {
+      throw new HttpError(404, 'NOT_FOUND', 'Файл не найден');
+    });
+    return reply
+      .header('Content-Type', 'application/pdf')
+      .header('Content-Disposition', `attachment; filename="receipt-${id}.pdf"; filename*=UTF-8''${encodeURIComponent(f.filename)}`)
+      .header('Cache-Control', 'no-store')
+      .send(buf);
   });
 }

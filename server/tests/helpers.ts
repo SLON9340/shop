@@ -4,6 +4,7 @@ import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { migrate, openDatabase } from '../src/db.js';
 import { createProduct } from '../src/services/products.js';
+import type { TelegramApi } from '../src/telegram/botApi.js';
 import { signInitData } from '../src/telegram/initData.js';
 
 export const BOT_TOKEN = '123456:TEST_TOKEN_NOT_REAL';
@@ -24,10 +25,11 @@ export function tma(userId: number, username = 'buyer', authDate = Math.floor(Da
   );
 }
 
-export async function makeApp(env: Record<string, string> = {}) {
+export async function makeApp(env: Record<string, string> = {}, telegram: TelegramApi | null = null) {
   const config = loadConfig({
     DATABASE_URL: ':memory:',
     UPLOAD_DIR: path.join(os.tmpdir(), `gameshop-test-uploads-${process.pid}`),
+    RECEIPTS_DIR: path.join(os.tmpdir(), `gameshop-test-receipts-${process.pid}`),
     WEB_DIST_DIR: '/nonexistent',
     TELEGRAM_BOT_TOKEN: BOT_TOKEN,
     ADMIN_TELEGRAM_IDS: String(ADMIN_TG_ID),
@@ -38,7 +40,7 @@ export async function makeApp(env: Record<string, string> = {}) {
   const db = openDatabase(':memory:');
   migrate(db);
   const sent: string[] = [];
-  const app = await buildApp({ config, db, logger: false, notifier: { send: async (t) => void sent.push(t) } });
+  const app = await buildApp({ config, db, logger: false, telegram, notifier: { send: async (t) => void sent.push(t) } });
   const product = (title: string, stock: number, priceKopecks = 100_00) =>
     createProduct(db, {
       title,

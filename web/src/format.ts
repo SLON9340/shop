@@ -1,4 +1,11 @@
-const rub = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+// 2 990 ₽, но 1 500,60 ₽ (копейки — всегда двумя цифрами).
+const rub = new Intl.NumberFormat('ru-RU', {
+  style: 'currency',
+  currency: 'RUB',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  trailingZeroDisplay: 'stripIfInteger',
+} as Intl.NumberFormatOptions);
 
 /** Цены хранятся в копейках; переводим в рубли только для отображения. */
 export function formatRub(kopecks: number): string {
@@ -39,4 +46,23 @@ export function uuid(): string {
   b[8] = (b[8]! & 0x3f) | 0x80;
   const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** Наценка продажной цены над закупочной, например «+35%». */
+export function markupLabel(saleKopecks: number, costKopecks: number | null | undefined): string | null {
+  if (!costKopecks || costKopecks <= 0) return null;
+  const pct = Math.round(((saleKopecks - costKopecks) / costKopecks) * 100);
+  return `${pct >= 0 ? '+' : ''}${pct}%`;
+}
+
+export type PriceRounding = '1' | '10' | '100' | '90';
+
+/** Цена продажи по закупке и наценке с округлением вверх (до 10 ₽, до 100 ₽ или «…90 ₽»). */
+export function priceWithMarkup(costKopecks: number, percent: number, rounding: PriceRounding): number {
+  const raw = Math.ceil((costKopecks * (100 + percent)) / 100);
+  const rub = Math.ceil(raw / 100);
+  if (rounding === '1') return rub * 100;
+  if (rounding === '10') return Math.ceil(rub / 10) * 10 * 100;
+  if (rounding === '100') return Math.ceil(rub / 100) * 100 * 100;
+  return (Math.ceil((rub + 10) / 100) * 100 - 10) * 100; // 4 937 → 4 990
 }

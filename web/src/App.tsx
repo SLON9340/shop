@@ -4,6 +4,8 @@ import { AdminOrderDetail } from './admin/AdminOrderDetail';
 import { AdminOrders } from './admin/AdminOrders';
 import { AdminProductForm } from './admin/AdminProductForm';
 import { AdminProducts } from './admin/AdminProducts';
+import { AdminReceiptEditor } from './admin/AdminReceiptEditor';
+import { AdminReceipts } from './admin/AdminReceipts';
 import { CartProvider } from './cart';
 import { Layout } from './components/Layout';
 import { Empty } from './components/States';
@@ -32,6 +34,8 @@ export function App() {
                 <Route index element={<AdminProducts />} />
                 <Route path="products/new" element={<AdminProductForm />} />
                 <Route path="products/:id" element={<AdminProductForm key="edit" />} />
+                <Route path="receipts" element={<AdminReceipts />} />
+                <Route path="receipts/:id" element={<AdminReceiptEditor />} />
                 <Route path="orders" element={<AdminOrders />} />
                 <Route path="orders/:id" element={<AdminOrderDetail />} />
               </Route>

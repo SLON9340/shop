@@ -9,6 +9,8 @@ import type { DB } from './db.js';
 import { HttpError } from './errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { publicRoutes } from './routes/public.js';
+import { telegramWebhookRoutes } from './telegram/bot.js';
+import { createTelegramApi, type TelegramApi } from './telegram/botApi.js';
 import { createTelegramNotifier, type Notifier } from './telegram/notify.js';
 
 export interface AppContext {
@@ -17,7 +19,13 @@ export interface AppContext {
   notifier: Notifier;
 }
 
-export async function buildApp(opts: { config: AppConfig; db: DB; notifier?: Notifier; logger?: boolean }): Promise<FastifyInstance> {
+export async function buildApp(opts: {
+  config: AppConfig;
+  db: DB;
+  notifier?: Notifier;
+  telegram?: TelegramApi | null;
+  logger?: boolean;
+}): Promise<FastifyInstance> {
   const { config, db } = opts;
   const app = Fastify({
     logger: opts.logger === false ? false : { level: config.logLevel, redact: ['req.headers.authorization', 'req.headers["x-admin-session"]'] },
@@ -67,6 +75,8 @@ export async function buildApp(opts: { config: AppConfig; db: DB; notifier?: Not
 
   await app.register(async (scope) => publicRoutes(scope, ctx));
   await app.register(async (scope) => adminRoutes(scope, ctx));
+  const telegram = opts.telegram !== undefined ? opts.telegram : config.botToken ? createTelegramApi(config.botToken) : null;
+  await app.register(async (scope) => telegramWebhookRoutes(scope, ctx, telegram));
 
   fs.mkdirSync(config.uploadDir, { recursive: true });
   await app.register(fastifyStatic, {

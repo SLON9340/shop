@@ -3,9 +3,10 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { Cover } from '../components/Cover';
 import { ErrorBox, Loading } from '../components/States';
-import { kopecksToInput, parseRubToKopecks } from '../format';
+import { formatRub, kopecksToInput, markupLabel, parseRubToKopecks } from '../format';
 import { confirmDialog } from '../telegram';
-import type { Condition, Generation, Platform, Product } from '../types';
+import type { AdminProduct, Condition, Generation, Platform } from '../types';
+import { uploadImage } from './upload';
 
 interface FormState {
   title: string;
@@ -14,6 +15,7 @@ interface FormState {
   genreName: string;
   condition: Condition;
   price: string;
+  cost: string;
   stock: string;
   description: string;
   imageUrl: string;
@@ -27,6 +29,7 @@ const EMPTY: FormState = {
   genreName: '',
   condition: 'new',
   price: '',
+  cost: '',
   stock: '1',
   description: '',
   imageUrl: '',
@@ -51,7 +54,7 @@ export function AdminProductForm() {
       .then((r) => setGenres(r.genres))
       .catch(() => undefined);
     if (isNew) return;
-    api<{ product: Product }>(`/api/admin/products/${encodeURIComponent(id)}`)
+    api<{ product: AdminProduct }>(`/api/admin/products/${encodeURIComponent(id)}`)
       .then(({ product: p }) => {
         setIsDemo(p.isDemo);
         setForm({
@@ -61,6 +64,7 @@ export function AdminProductForm() {
           genreName: p.genre?.name ?? '',
           condition: p.condition,
           price: kopecksToInput(p.priceKopecks),
+          cost: p.purchasePriceKopecks === null ? '' : kopecksToInput(p.purchasePriceKopecks),
           stock: String(p.stock),
           description: p.description,
           imageUrl: p.imageUrl ?? '',
@@ -76,16 +80,9 @@ export function AdminProductForm() {
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
 
   async function upload(file: File) {
-    if (file.size > 5 * 1024 * 1024) {
-      setErrors((e) => ({ ...e, imageUrl: 'Файл больше 5 МБ' }));
-      return;
-    }
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append('file', file);
-      const r = await api<{ url: string }>('/api/admin/uploads', { form: fd, method: 'POST' });
-      set('imageUrl', r.url);
+      set('imageUrl', await uploadImage(file));
       setErrors(({ imageUrl: _drop, ...rest }) => rest);
     } catch (e) {
       setErrors((er) => ({ ...er, imageUrl: (e as Error).message }));
@@ -99,6 +96,8 @@ export function AdminProductForm() {
     if (!form) return;
     const errs: Record<string, string> = {};
     const priceKopecks = parseRubToKopecks(form.price);
+    const purchasePriceKopecks = form.cost.trim() ? parseRubToKopecks(form.cost) : null;
+    if (form.cost.trim() && purchasePriceKopecks === null) errs.purchasePriceKopecks = 'Цена в рублях, например 1800';
     const stock = /^\d{1,6}$/.test(form.stock.trim()) ? Number(form.stock.trim()) : null;
     if (!form.title.trim()) errs.title = 'Укажите название';
     if (priceKopecks === null) errs.priceKopecks = 'Цена в рублях, например 2990 или 2990,50';
@@ -116,6 +115,7 @@ export function AdminProductForm() {
       genreName: form.genreName || null,
       condition: form.condition,
       priceKopecks,
+      purchasePriceKopecks,
       stock,
       description: form.description,
       imageUrl: form.imageUrl.trim() || null,
@@ -198,10 +198,19 @@ export function AdminProductForm() {
 
       <div className="row">
         <label className="field">
-          <span className="label">Цена, ₽ *</span>
+          <span className="label">Цена продажи, ₽ *</span>
           <input className="input" inputMode="decimal" value={form.price} onChange={(e) => set('price', e.target.value)} placeholder="2990" />
           {errors.priceKopecks && <span className="field-error">{errors.priceKopecks}</span>}
         </label>
+        <label className="field">
+          <span className="label">Закупочная цена, ₽</span>
+          <input className="input" inputMode="decimal" value={form.cost} onChange={(e) => set('cost', e.target.value)} placeholder="—" />
+          {errors.purchasePriceKopecks && <span className="field-error">{errors.purchasePriceKopecks}</span>}
+        </label>
+      </div>
+      <MarginHint price={form.price} cost={form.cost} />
+
+      <div className="row">
         <label className="field">
           <span className="label">В наличии, шт. *</span>
           <input className="input" inputMode="numeric" value={form.stock} onChange={(e) => set('stock', e.target.value)} />
@@ -246,5 +255,19 @@ export function AdminProductForm() {
         </button>
       )}
     </form>
+  );
+}
+
+function MarginHint({ price, cost }: { price: string; cost: string }) {
+  const p = parseRubToKopecks(price);
+  const c = cost.trim() ? parseRubToKopecks(cost) : null;
+  if (p === null || c === null || c === 0) {
+    return <span className="muted small">Закупочную цену видят только администраторы. При проведении поступлений она пересчитывается как средняя.</span>;
+  }
+  return (
+    <span className={`small ${p < c ? 'text-danger' : 'muted'}`}>
+      Наценка {markupLabel(p, c)} · прибыль с единицы {formatRub(p - c)}
+      {p < c ? ' — продажа дешевле закупки!' : ''}
+    </span>
   );
 }

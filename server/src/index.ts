@@ -2,6 +2,8 @@ import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { migrate, openDatabase } from './db.js';
 import { seedDemoIfEmpty } from './seed.js';
+import { registerWebhook } from './telegram/bot.js';
+import { createTelegramApi } from './telegram/botApi.js';
 
 const config = loadConfig();
 const db = openDatabase(config.databasePath);
@@ -24,3 +26,4 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 await app.listen({ port: config.port, host: config.host });
+if (config.botToken) void registerWebhook(config, createTelegramApi(config.botToken), app.log);

@@ -1102,3 +1102,102 @@ textarea.input {
 .payment p {
   margin: 0;
 }
+
+/* ---------- Поступления ---------- */
+.text-danger {
+  color: var(--destructive);
+}
+
+.text-success {
+  color: var(--fb-success);
+}
+
+.text-warning {
+  color: var(--fb-warning-text);
+}
+
+.badge-success {
+  background: color-mix(in srgb, var(--fb-success) 16%, transparent);
+  color: var(--fb-success);
+}
+
+.file-btn.is-disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.row-tight {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.stack-tight {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.receipt-totals {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 15px;
+}
+
+.receipt-item.has-problem {
+  box-shadow: inset 3px 0 0 var(--destructive);
+}
+
+.receipt-item.is-skipped > :not(.order-head):not(.segmented):not(.raw-line) {
+  opacity: 0.45;
+}
+
+.raw-line {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg2);
+}
+
+.segmented-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.segmented-3 label {
+  font-size: 13px;
+  text-align: center;
+  padding: 0 4px;
+}
+
+.restock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.restock-product {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.picker-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--separator);
+  background: var(--bg);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font-size: 15px;
+}

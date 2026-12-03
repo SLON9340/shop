@@ -3,18 +3,18 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { Cover } from '../components/Cover';
 import { Empty, ErrorBox, Loading } from '../components/States';
-import { formatRub, kopecksToInput, parseRubToKopecks } from '../format';
+import { formatRub, kopecksToInput, markupLabel, parseRubToKopecks } from '../format';
 import { platformLabel } from '../labels';
-import type { Product } from '../types';
+import type { AdminProduct } from '../types';
 
 interface Summary {
-  lowStock: Product[];
+  lowStock: AdminProduct[];
   orderCounts: Record<string, number>;
   notificationsEnabled: boolean;
 }
 
 export function AdminProducts() {
-  const [data, setData] = useState<{ products: Product[]; lowStockThreshold: number } | null>(null);
+  const [data, setData] = useState<{ products: AdminProduct[]; lowStockThreshold: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [lowOnly, setLowOnly] = useState(false);
@@ -22,7 +22,7 @@ export function AdminProducts() {
 
   const load = useCallback(() => {
     setError(null);
-    api<{ products: Product[]; lowStockThreshold: number }>('/api/admin/products', { query: { q, lowStock: lowOnly ? 'true' : '' } })
+    api<{ products: AdminProduct[]; lowStockThreshold: number }>('/api/admin/products', { query: { q, lowStock: lowOnly ? 'true' : '' } })
       .then(setData)
       .catch((e: Error) => setError(e.message));
   }, [q, lowOnly]);
@@ -39,7 +39,7 @@ export function AdminProducts() {
     loadSummary();
   }, [loadSummary]);
 
-  const onSaved = (p: Product) => {
+  const onSaved = (p: AdminProduct) => {
     setData((d) => (d ? { ...d, products: d.products.map((x) => (x.id === p.id ? p : x)) } : d));
     loadSummary();
   };
@@ -71,6 +71,7 @@ export function AdminProducts() {
           + Товар
         </Link>
       </div>
+      <p className="muted small">Закупочные цены видят только администраторы — покупателям они не показываются.</p>
       <label className="check">
         <input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} />
         Только с низким остатком
@@ -97,30 +98,38 @@ export function AdminProducts() {
   );
 }
 
-function AdminProductRow({ product, threshold, onSaved }: { product: Product; threshold: number; onSaved: (p: Product) => void }) {
+function AdminProductRow({ product, threshold, onSaved }: { product: AdminProduct; threshold: number; onSaved: (p: AdminProduct) => void }) {
   const [price, setPrice] = useState(kopecksToInput(product.priceKopecks));
+  const [cost, setCost] = useState(product.purchasePriceKopecks === null ? '' : kopecksToInput(product.purchasePriceKopecks));
   const [stock, setStock] = useState(String(product.stock));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setPrice(kopecksToInput(product.priceKopecks));
+    setCost(product.purchasePriceKopecks === null ? '' : kopecksToInput(product.purchasePriceKopecks));
     setStock(String(product.stock));
-  }, [product.priceKopecks, product.stock]);
+  }, [product.priceKopecks, product.purchasePriceKopecks, product.stock]);
 
   const priceK = parseRubToKopecks(price);
+  const costK = cost.trim() === '' ? null : parseRubToKopecks(cost);
+  const costValid = cost.trim() === '' || costK !== null;
   const stockN = /^\d{1,6}$/.test(stock) ? Number(stock) : null;
-  const dirty = priceK !== product.priceKopecks || stockN !== product.stock;
+  const dirty = priceK !== product.priceKopecks || stockN !== product.stock || costK !== product.purchasePriceKopecks;
+  const markup = markupLabel(product.priceKopecks, product.purchasePriceKopecks);
 
   async function save() {
-    if (priceK === null || stockN === null) {
-      setError('Проверьте цену и количество');
+    if (priceK === null || stockN === null || !costValid) {
+      setError('Проверьте цены и количество');
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const r = await api<{ product: Product }>(`/api/admin/products/${product.id}`, { method: 'PATCH', body: { priceKopecks: priceK, stock: stockN } });
+      const r = await api<{ product: AdminProduct }>(`/api/admin/products/${product.id}`, {
+        method: 'PATCH',
+        body: { priceKopecks: priceK, stock: stockN, purchasePriceKopecks: costK },
+      });
       onSaved(r.product);
     } catch (e) {
       setError((e as Error).message);
@@ -144,7 +153,11 @@ function AdminProductRow({ product, threshold, onSaved }: { product: Product; th
         </div>
         <div className="inline-edit">
           <label>
-            <span className="muted small">Цена, ₽</span>
+            <span className="muted small">Закупка, ₽</span>
+            <input className="input input-sm" inputMode="decimal" value={cost} placeholder="—" onChange={(e) => setCost(e.target.value)} aria-invalid={!costValid} />
+          </label>
+          <label>
+            <span className="muted small">Продажа, ₽</span>
             <input className="input input-sm" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} aria-invalid={priceK === null} />
           </label>
           <label>
@@ -155,7 +168,17 @@ function AdminProductRow({ product, threshold, onSaved }: { product: Product; th
             {busy ? '…' : 'Сохранить'}
           </button>
         </div>
-        {!dirty && <div className="muted small">{formatRub(product.priceKopecks)}</div>}
+        {!dirty && (
+          <div className="muted small">
+            Продажа {formatRub(product.priceKopecks)}
+            {product.purchasePriceKopecks !== null && (
+              <>
+                {' · '}закупка {formatRub(product.purchasePriceKopecks)}
+                {markup && <span className={product.priceKopecks < product.purchasePriceKopecks ? 'text-danger' : 'text-success'}> · {markup}</span>}
+              </>
+            )}
+          </div>
+        )}
         {error && <div className="field-error">{error}</div>}
       </div>
     </div>
