@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ProductTypeSelect } from '../components/ProductTypeSelect';
+import { productLabels, type ProductType } from '../productTypes';
 import { api } from '../api';
 import { useCart } from '../cart';
 import { BottomAction } from '../components/BottomAction';
@@ -23,6 +24,15 @@ const SORT_LABEL: Record<ProductSort, string> = {
 export function Catalog() {
   const { config, me } = useShop();
   const cart = useCart();
+  type Offer = {title:string;kind:string;amount:number;expires:string;minimum:number;category:ProductType|null;system:string|null;product:string|null;per_user:number|null};
+  const [offers,setOffers]=useState<Offer[]>([]);
+  useEffect(()=>{
+    let active=true;
+    const refresh=()=>api<{offers:Offer[]}>('/api/promotions').then(r=>{if(active)setOffers(r.offers);}).catch(()=>{if(active)setOffers([]);});
+    void refresh();
+    const timer=setInterval(refresh,30000);
+    return ()=>{active=false;clearInterval(timer);};
+  },[]);
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [products, setProducts] = useState<Product[] | null>(null);
@@ -149,6 +159,12 @@ export function Catalog() {
         <div>📦 Тысячи доставок, 10 лет опыта и безупречная история сделок.</div>
       </section>
 
+      {offers.filter(o=>Date.parse(o.expires)>Date.now()).map((o,i)=><article className="card" key={i}>
+        <strong>{o.title} · скидка {o.kind==='percent'?o.amount+'%':formatRub(o.amount)}</strong>
+        <p>{[o.product,o.category && productLabels[o.category],o.system==='switch'?'Nintendo Switch 2':o.system,
+          o.minimum>0 && 'заказ от '+formatRub(o.minimum),o.per_user && 'на покупателя: '+o.per_user].filter(Boolean).join(' · ') || 'На весь каталог'}</p>
+        <small>До {new Date(o.expires).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} МСК</small>
+      </article>)}
       <div className="search">
         <input
           type="search"

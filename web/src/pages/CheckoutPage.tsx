@@ -16,7 +16,8 @@ export function CheckoutPage() {
   const cart = useCart();
   const navigate = useNavigate();
   const { config } = useShop();
-  const { check, loading: checking } = useCartCheck();
+  const [promoCode,setPromoCode]=useState('');
+  const { check, loading: checking, error:quoteError } = useCartCheck(promoCode);
   const tgUser = unsafeUser(); // только для предзаполнения; сервер берёт пользователя из проверенных initData
 
   const [name, setName] = useState(tgUser?.first_name ?? '');
@@ -55,7 +56,7 @@ export function CheckoutPage() {
 
   async function submit(ev?: FormEvent) {
     ev?.preventDefault();
-    if (submitting) return;
+    if (submitting || checking || !check?.ok) return;
     setFormError(null);
     if (!validate()) {
       haptic('error');
@@ -74,7 +75,7 @@ export function CheckoutPage() {
           deliveryMethod: method,
           deliveryAddress: method === 'delivery' ? address : null,
           comment,
-          notifyStatus,
+          notifyStatus, promoCode,
           expectedTotalKopecks: check?.totalKopecks,
         },
       });
@@ -101,7 +102,8 @@ export function CheckoutPage() {
 
       <div className="card">
         <h2 className="section-title">Ваш заказ</h2>
-        {!check ? (
+        <label className="field">Промокод<input className="input" value={promoCode} maxLength={32} onChange={e=>setPromoCode(e.target.value)} /></label>
+        {quoteError ? <p role="alert">{quoteError}</p> : !check ? (
           <Loading text="Проверяем наличие…" />
         ) : (
           <>
@@ -115,6 +117,7 @@ export function CheckoutPage() {
                 </li>
               ))}
             </ul>
+            {check.promotion.discount > 0 && <p>{check.promotion.title} · скидка {formatRub(check.promotion.discount)}</p>}
             <div className="total-row">
               <span>Итого</span>
               <b>{formatRub(check.totalKopecks)}</b>

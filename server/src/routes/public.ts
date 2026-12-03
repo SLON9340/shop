@@ -32,6 +32,13 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   app.get('/api/genres', async () => ({ genres: listGenres(db, true) }));
+  app.get('/api/promotions', async () => ({offers:db.prepare(`
+    SELECT p.title,p.amount,p.kind,p.expires,p.minimum,p.category,p.system,t.title AS product,p.per_user
+    FROM promotions p LEFT JOIN products t ON t.id=p.product_id
+    WHERE p.code IS NULL AND p.enabled=1 AND julianday(p.expires)>julianday('now')
+      AND (p.product_id IS NULL OR (t.is_active=1 AND t.deleted_at IS NULL))
+      AND (p.max_uses IS NULL OR p.max_uses>(SELECT count(*) FROM order_discounts d WHERE d.promotion_id=p.id))
+    ORDER BY p.expires`).all()}));
 
   app.get('/api/products', async (req) => {
     const q = productQuerySchema.parse(req.query);
@@ -60,8 +67,9 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   app.post('/api/cart/check', async (req) => {
-    const { items } = cartCheckSchema.parse(req.body);
-    return checkCart(db, items);
+    const { items, promoCode } = cartCheckSchema.parse(req.body);
+    const user = getTelegramUser(req, config);
+    return checkCart(db, items, promoCode, user ? upsertTelegramUser(db,user.id,user.username ?? null) : null);
   });
 
   app.post('/api/orders', async (req, reply) => {
@@ -83,6 +91,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
         deliveryMethod: input.deliveryMethod,
         deliveryAddress: input.deliveryAddress ?? null,
         comment: input.comment,
+        promoCode: input.promoCode,
         expectedTotalKopecks: input.expectedTotalKopecks,
         notifyCustomer: input.notifyStatus,
       },
@@ -129,6 +138,7 @@ function publicOrder(o: ReturnType<typeof listOrdersForUser>[number]) {
     id: o.id,
     status: o.status,
     totalKopecks: o.totalKopecks,
+    discount: o.discount,
     deliveryMethod: o.deliveryMethod,
     createdAt: o.createdAt,
     items: o.items,

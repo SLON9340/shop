@@ -55,6 +55,7 @@ export function AdminProductForm() {
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [details,setDetails] = useState({model:'',storage:'',kit:'',defects:'',warranty:'',photos:[] as string[]});
 
   useEffect(() => {
     api<{ genres: { id: number; name: string }[] }>('/api/admin/genres')
@@ -64,6 +65,7 @@ export function AdminProductForm() {
     api<{ product: AdminProduct }>(`/api/admin/products/${encodeURIComponent(id)}`)
       .then(({ product: p }) => {
         setIsDemo(p.isDemo);
+        setDetails({model:"",storage:"",kit:"",defects:"",warranty:"",photos:[],...p.consoleDetails});
         setForm({
           title: p.title,
           productType: p.productType,
@@ -119,6 +121,7 @@ export function AdminProductForm() {
     setFormError(null);
     const body = {
       title: form.title,
+      consoleDetails: form.productType==='console' ? details : undefined,
       productType: form.productType,
       platform: form.platform,
       generation: form.platform === 'playstation' ? form.generation || null : null,
@@ -161,6 +164,17 @@ export function AdminProductForm() {
       <h1 className="page-title">{isNew ? 'Новый товар' : 'Редактирование'}</h1>
       {isDemo && <div className="notice notice-warning">Это тестовый товар. Замените данные реальными или удалите его.</div>}
 
+      {form.productType==='console' && <fieldset className="field"><legend>Этот экземпляр консоли</legend>
+        {([['model','Модель и ревизия'],['storage','Накопитель'],['kit','Комплектация'],['defects','Следы использования и дефекты'],['warranty','Гарантия']] as const).map(([k,label])=><label className="field" key={k}>{label}<input className="input" value={details[k]} onChange={e=>setDetails({...details,[k]:e.target.value})}/></label>)}
+        <label>Фотографии экземпляра (до 10)<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={uploading} onChange={async e=>{
+          const files=Array.from(e.target.files ?? []); e.target.value='';
+          if(files.length+details.photos.length>10){setFormError('Можно добавить до 10 фотографий');return;}
+          setUploading(true);setFormError(null);
+          try {for(const file of files){const url=await uploadImage(file);setDetails(d=>({...d,photos:[...d.photos,url]}));}}
+          catch(err){setFormError((err as Error).message);}finally{setUploading(false);}
+        }}/></label>
+        {details.photos.map((url,i)=><div key={url}><img src={url} alt={'Фото '+(i+1)} width="96"/> <button type="button" onClick={()=>setDetails({...details,photos:details.photos.filter((_,n)=>n!==i)})}>Убрать</button></div>)}
+      </fieldset>}
       <ProductTypeSelect value={form.productType} onChange={v => {
         if (v) setForm({ ...form, productType: v, ...(isPlayStationService(v) && { platform: 'playstation', generation: '', condition: 'new' }) });
       }} />

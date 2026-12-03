@@ -109,6 +109,7 @@ export function AdminOrderDetail() {
             </li>
           ))}
         </ul>
+        {order.discount && <p>{order.discount.title} · скидка {formatRub(order.discount.discount)} с {formatRub(order.discount.subtotal)}</p>}
         <div className="total-row">
           <span>Итого</span>
           <b>{formatRub(order.totalKopecks)}</b>

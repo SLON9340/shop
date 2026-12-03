@@ -1,4 +1,5 @@
 import type { DB } from '../db.js';
+import { quoteDiscount } from './promotions.js';
 import { escapeLike, normalizeSearch } from '../db.js';
 import { HttpError } from '../errors.js';
 
@@ -31,6 +32,7 @@ export interface CartLine {
 }
 
 export interface CartCheck {
+  promotion: ReturnType<typeof quoteDiscount>;
   ok: boolean;
   lines: CartLine[];
   totalKopecks: number;
@@ -52,7 +54,7 @@ interface StockRow {
 }
 
 /** Проверка корзины без изменения данных (для экрана корзины). */
-export function checkCart(db: DB, items: CartItemInput[]): CartCheck {
+export function checkCart(db: DB, items: CartItemInput[], code = '', userId: number | null = null): CartCheck {
   const stmt = db.prepare(
     'SELECT id, title, price_kopecks, stock, image_url FROM products WHERE id = ? AND deleted_at IS NULL AND is_active = 1',
   );
@@ -82,10 +84,12 @@ export function checkCart(db: DB, items: CartItemInput[]): CartCheck {
   const totalKopecks = lines
     .filter((l) => l.problem === null)
     .reduce((sum, l) => sum + l.unitPriceKopecks * l.requested, 0);
-  return { ok: lines.length > 0 && lines.every((l) => l.problem === null), lines, totalKopecks };
+  const promotion = quoteDiscount(db, lines, totalKopecks, code, userId);
+  return { ok: lines.length > 0 && lines.every((l) => l.problem === null), lines, promotion, totalKopecks: totalKopecks - promotion.discount };
 }
 
 export interface CreateOrderInput {
+  promoCode?: string;
   clientRequestId: string;
   items: CartItemInput[];
   customerName: string;
@@ -107,6 +111,7 @@ export interface OrderItemDto {
 }
 
 export interface OrderDto {
+  discount?: {title:string; subtotal:number; discount:number};
   id: number;
   status: OrderStatus;
   customerName: string;
@@ -157,7 +162,7 @@ export function createOrder(db: DB, input: CreateOrderInput, userId: number | nu
     const items = mergeItems(input.items);
     if (items.length === 0) throw new HttpError(400, 'EMPTY_CART', 'Корзина пуста');
 
-    const check = checkCart(db, items);
+    const check = checkCart(db, items, input.promoCode, userId);
     if (!check.ok) {
       throw new HttpError(409, 'STOCK_CONFLICT', 'Некоторых товаров нет в нужном количестве', { lines: check.lines });
     }
@@ -196,6 +201,10 @@ export function createOrder(db: DB, input: CreateOrderInput, userId: number | nu
           input.notifyCustomer === false ? 0 : 1,
         ).lastInsertRowid,
     );
+    if (check.promotion.discount) {
+      db.prepare('INSERT INTO order_discounts(order_id,promotion_id,subtotal,discount,title) VALUES(?,?,?,?,?)')
+        .run(orderId,check.promotion.id,check.totalKopecks+check.promotion.discount,check.promotion.discount,check.promotion.title);
+    }
     const insertItem = db.prepare(
       `INSERT INTO order_items (order_id, product_id, title_snapshot, unit_price_kopecks, quantity) VALUES (?, ?, ?, ?, ?)`,
     );
@@ -261,6 +270,8 @@ function toOrderDto(db: DB, r: OrderRow, withHistory: boolean): OrderDto {
     telegram: r.telegram_id !== null ? { id: r.telegram_id, username: r.username } : null,
     notifyCustomer: r.notify_customer === 1,
   };
+  const discount = db.prepare('SELECT title,subtotal,discount FROM order_discounts WHERE order_id=?').get(r.id) as OrderDto['discount'];
+  if (discount) dto.discount=discount;
   if (withHistory) {
     dto.history = (
       db

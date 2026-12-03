@@ -4,7 +4,9 @@ export type Generation = 'PS3' | 'PS4' | 'PS5';
 export type Condition = 'new' | 'used';
 export type OrderStatus = 'new' | 'confirmed' | 'ready' | 'shipped' | 'completed' | 'cancelled';
 
+export interface ConsoleDetails {model:string;storage:string;kit:string;defects:string;warranty:string;photos:string[]}
 export interface Product {
+  consoleDetails?: Partial<ConsoleDetails>;
   id: number;
   title: string;
   platform: Platform;
@@ -43,6 +45,7 @@ export interface CartLine {
 }
 
 export interface CartCheck {
+  promotion: {title:string; discount:number};
   ok: boolean;
   lines: CartLine[];
   totalKopecks: number;
@@ -56,6 +59,7 @@ export interface OrderItem {
 }
 
 export interface PublicOrder {
+  discount?: {title:string; subtotal:number; discount:number};
   id: number;
   status: OrderStatus;
   totalKopecks: number;

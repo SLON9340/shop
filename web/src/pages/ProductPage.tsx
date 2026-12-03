@@ -68,6 +68,10 @@ export function ProductPage() {
         </dl>
 
         {product.description && <p className="description">{product.description}</p>}
+        {product.consoleDetails && <>
+          <dl className="specs">{([['model','Модель'],['storage','Накопитель'],['kit','Комплектация'],['defects','Состояние и дефекты'],['warranty','Гарантия']] as const).map(([key,label])=>product.consoleDetails?.[key] && <div key={key}><dt>{label}</dt><dd>{product.consoleDetails[key]}</dd></div>)}</dl>
+          {product.consoleDetails.photos?.map((url,i)=><a key={url} href={url} target="_blank" rel="noopener noreferrer"><img src={url} alt={product.title+' · фото '+(i+1)} loading="lazy" style={{width:'100%',height:'auto'}}/></a>)}
+        </>}
 
         {inCart > 0 && (
           <div className="in-cart-row">

@@ -64,6 +64,7 @@ export function MyOrders() {
               </li>
             ))}
           </ul>
+          {o.discount && <p>{o.discount.title} · скидка {formatRub(o.discount.discount)} с {formatRub(o.discount.subtotal)}</p>}
           <div className="total-row">
             <span>Итого</span>
             <b>{formatRub(o.totalKopecks)}</b>

@@ -11,7 +11,7 @@ import { platformLabel } from '../labels';
 import type { CartCheck } from '../types';
 
 /** Проверяем корзину на сервере при каждом изменении: актуальные цены и остатки. */
-export function useCartCheck() {
+export function useCartCheck(promoCode = '') {
   const cart = useCart();
   const [check, setCheck] = useState<CartCheck | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -25,10 +25,11 @@ export function useCartCheck() {
       return;
     }
     let cancelled = false;
+    setCheck(null);
     setLoading(true);
     setError(null);
     const t = setTimeout(() => {
-      api<CartCheck>('/api/cart/check', { body: { items: cart.items.map((i) => ({ productId: i.productId, quantity: i.quantity })) } })
+      api<CartCheck>('/api/cart/check', { body: { promoCode, items: cart.items.map((i) => ({ productId: i.productId, quantity: i.quantity })) } })
         .then((r) => {
           if (cancelled) return;
           setCheck(r);
@@ -42,7 +43,7 @@ export function useCartCheck() {
       clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, tick]);
+  }, [key, tick, promoCode]);
 
   return { check, error, loading, retry: () => setTick((t) => t + 1) };
 }
@@ -116,6 +117,7 @@ export function CartPage() {
 
       {error && <ErrorBox message={error} onRetry={retry} />}
 
+      {check && check.promotion.discount>0 && <p>{check.promotion.title} · скидка {formatRub(check.promotion.discount)}</p>}
       <div className="card total-row">
         <span>Итого</span>
         <b>{check ? formatRub(check.totalKopecks) : loading ? '…' : formatRub(cart.totalKopecks)}</b>

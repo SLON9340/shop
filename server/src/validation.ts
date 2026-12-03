@@ -26,10 +26,12 @@ export const cartItemsSchema = z
   .min(1, 'Корзина пуста')
   .max(50);
 
-export const cartCheckSchema = z.object({ items: cartItemsSchema });
+const promoCode = z.string().trim().max(32).optional();
+export const cartCheckSchema = z.object({ items: cartItemsSchema, promoCode });
 
 export const createOrderSchema = z
   .object({
+    promoCode,
     clientRequestId: z.string().uuid('Некорректный идентификатор запроса'),
     items: cartItemsSchema,
     customerName: text(2, 80),
@@ -81,9 +83,14 @@ export const imageUrlSchema = z
     }
   }, 'Укажите ссылку https:// или загрузите файл');
 
+export const consoleDetailsSchema = z.object({
+  model: text(0,100), storage: text(0,80), kit: text(0,400), defects: text(0,500), warranty: text(0,200),
+  photos: z.array(imageUrlSchema).max(10),
+});
 export const productInputSchema = z
   .object({
     title: text(1, 150),
+    consoleDetails: consoleDetailsSchema.optional(),
     productType: z.enum(productTypes).optional(),
     platform: z.enum(['playstation', 'switch']),
     generation: z.enum(['PS3', 'PS4', 'PS5']).nullable().optional(),

@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AdminGate } from './admin/AdminGate';
+import { AdminActivity, AdminPromotions } from './admin/AdminMarketing';
 import { AdminOrderDetail } from './admin/AdminOrderDetail';
 import { AdminOrders } from './admin/AdminOrders';
 import { AdminProductForm } from './admin/AdminProductForm';
@@ -32,6 +33,8 @@ export function App() {
               <Route path="orders" element={<MyOrders />} />
               <Route path="admin" element={<AdminGate />}>
                 <Route index element={<AdminProducts />} />
+                <Route path="promotions" element={<AdminPromotions />} />
+                <Route path="activity" element={<AdminActivity />} />
                 <Route path="products/new" element={<AdminProductForm />} />
                 <Route path="products/:id" element={<AdminProductForm key="edit" />} />
                 <Route path="receipts" element={<AdminReceipts />} />

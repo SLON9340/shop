@@ -65,6 +65,8 @@ export function AdminGate() {
         <NavLink to="/admin/orders" className={({ isActive }) => `tab ${isActive ? 'tab-active' : ''}`}>
           Заказы
         </NavLink>
+        <NavLink to="/admin/promotions" className="tab">Акции</NavLink>
+        <NavLink to="/admin/activity" className="tab">Журнал</NavLink>
         <NavLink to="/" className="tab">
           Магазин
         </NavLink>

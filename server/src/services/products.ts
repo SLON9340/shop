@@ -10,6 +10,7 @@ export type Generation = 'PS3' | 'PS4' | 'PS5';
 export type Condition = 'new' | 'used';
 
 export interface ProductRow {
+  console_details: string;
   product_type: ProductType;
   id: number;
   title: string;
@@ -39,7 +40,9 @@ function newCutoff(days: number): string {
   return new Date(Date.now() - days * 86_400_000).toISOString();
 }
 
+type ConsoleDetails = { model:string; storage:string; kit:string; defects:string; warranty:string; photos:string[] };
 export interface ProductDto {
+  consoleDetails?: Partial<ConsoleDetails>;
   productType: ProductType;
   id: number;
   title: string;
@@ -68,6 +71,7 @@ export interface AdminProductDto extends ProductDto {
 /** Публичное представление товара: только явно перечисленные поля, без закупочной цены. */
 export function toProductDto(r: ProductRow, newDays = DEFAULT_NEW_ARRIVAL_DAYS): ProductDto {
   return {
+    ...(r.product_type === 'console' && {consoleDetails: JSON.parse(r.console_details)}),
     productType: r.product_type,
     id: r.id,
     title: r.title,
@@ -95,7 +99,7 @@ export function toAdminProductDto(r: ProductRow, newDays = DEFAULT_NEW_ARRIVAL_D
   };
 }
 
-const SELECT = `SELECT p.product_type, p.id, p.title, p.platform, p.generation, p.genre_id, g.name AS genre_name, p.condition,
+const SELECT = `SELECT p.console_details, p.product_type, p.id, p.title, p.platform, p.generation, p.genre_id, g.name AS genre_name, p.condition,
   p.price_kopecks, p.stock, p.description, p.image_url, p.is_active, p.is_demo, p.updated_at, p.purchase_price_kopecks,
   p.arrived_at, p.search_keywords
   FROM products p LEFT JOIN genres g ON g.id = p.genre_id`;
@@ -241,6 +245,7 @@ export function upsertGenre(db: DB, name: string): number {
 }
 
 export interface ProductInput {
+  consoleDetails?: ConsoleDetails;
   productType?: ProductType;
   title: string;
   platform: Platform;
@@ -285,6 +290,7 @@ export function createProduct(db: DB, input: ProductInput): AdminProductDto {
         input.purchasePriceKopecks ?? null,
         input.searchKeywords ?? '',
       );
+    if (input.consoleDetails) db.prepare('UPDATE products SET console_details=? WHERE id=?').run(JSON.stringify(input.consoleDetails), info.lastInsertRowid);
     return getAdminProduct(db, Number(info.lastInsertRowid))!;
   })();
 }
@@ -320,6 +326,7 @@ export function updateProduct(db: DB, id: number, input: ProductInput): AdminPro
         id,
       );
     if (info.changes === 0) throw new HttpError(404, 'NOT_FOUND', 'Товар не найден');
+    if (input.consoleDetails) db.prepare('UPDATE products SET console_details=? WHERE id=?').run(JSON.stringify(input.consoleDetails), id);
     return getAdminProduct(db, id)!;
   })();
 }
@@ -366,7 +373,7 @@ export function deleteProduct(db: DB, id: number): { mode: 'hard' | 'soft'; imag
       | { image_url: string | null }
       | undefined;
     if (!row) throw new HttpError(404, 'NOT_FOUND', 'Товар не найден');
-    const used = db.prepare('SELECT 1 FROM order_items WHERE product_id = ? LIMIT 1').get(id);
+    const used = db.prepare('SELECT 1 FROM order_items WHERE product_id = ? UNION ALL SELECT 1 FROM promotions WHERE product_id = ? LIMIT 1').get(id,id);
     if (used) {
       db.prepare(
         `UPDATE products SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), is_active = 0 WHERE id = ?`,

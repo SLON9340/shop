@@ -73,10 +73,10 @@ export function checkAdminPassword(config: AppConfig, password: string): boolean
 /** Возвращает идентификатор администратора для истории статусов или бросает 401/403. */
 export function requireAdmin(request: FastifyRequest, config: AppConfig): string {
   const session = request.headers['x-admin-session'];
-  if (typeof session === 'string' && session && verifyAdminSession(config, session)) return 'admin:password';
 
   const user = getTelegramUser(request, config);
   if (user && config.adminTelegramIds.has(user.id)) return `admin:tg:${user.id}`;
+  if (typeof session === 'string' && session && verifyAdminSession(config, session)) return 'admin:password';
   if (user) throw new HttpError(403, 'FORBIDDEN', 'Нет доступа к панели администратора');
   throw new HttpError(401, 'UNAUTHORIZED', 'Требуется вход администратора');
 }

@@ -477,9 +477,13 @@ export function saveReceipt(db: DB, id: number, header: ReceiptHeaderInput, item
   return getReceipt(db, id)!;
 }
 
-export async function deleteDraftReceipt(db: DB, receiptsDir: string, id: number) {
+export async function deleteDraftReceipt(db: DB, receiptsDir: string, id: number, actor: string) {
   const r = requireDraft(db, id);
-  db.prepare(`DELETE FROM supplier_receipts WHERE id = ? AND status = 'draft'`).run(id);
+  db.transaction(()=>{
+    const deleted=db.prepare("DELETE FROM supplier_receipts WHERE id=? AND status='draft'").run(id);
+    if(!deleted.changes) throw new HttpError(409,'RECEIPT_CHANGED','Поступление изменилось');
+    db.prepare('INSERT INTO admin_activity(actor,action,detail) VALUES(?,?,?)').run(actor,'Удалён черновик','#'+id);
+  }).immediate();
   if (r.file_name) await fs.rm(path.join(receiptsDir, path.basename(r.file_name)), { force: true });
 }
 

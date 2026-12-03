@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { promotionSchema, activity } from '../services/promotions.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -64,6 +65,48 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
 
   // Все остальные /api/admin/* — только для администратора. Проверка на сервере в каждом запросе.
   const admin = (req: FastifyRequest) => requireAdmin(req, config);
+  app.get('/api/admin/activity', async req => {
+    admin(req);
+    const {actor,offset,date,query} = z.object({actor:z.string().max(80).default(''),offset:z.coerce.number().int().nonnegative().default(0),date:z.string().max(10).default(''),query:z.string().max(100).default('')}).parse(req.query);
+    const entries = db.prepare(`SELECT * FROM (
+      SELECT at,actor,action,detail FROM admin_activity
+      UNION ALL SELECT created_at,changed_by,'Статус заказа', '#' || order_id || ' · ' || from_status || ' → ' || to_status || ' ' || note FROM order_status_history WHERE from_status IS NOT NULL
+
+      UNION ALL SELECT applied_at,applied_by,'Проведено поступление','#' || id FROM supplier_receipts WHERE applied_at IS NOT NULL
+    ) WHERE (?='' OR actor=?) AND (?='' OR date(at,'+3 hours')=?) AND (?='' OR instr(action || ' ' || detail,?)>0) ORDER BY at DESC LIMIT 50 OFFSET ?`).all(actor,actor,date,date,query,query,offset);
+    return {entries};
+  });
+  app.get('/api/admin/promotions',async req => {admin(req); return {offers:db.prepare('SELECT * FROM promotions ORDER BY id DESC').all()};});
+  app.post('/api/admin/promotions',async req => {
+    const actor=admin(req), p=promotionSchema.parse(req.body);
+    return db.transaction(()=>{
+      if(p.code && db.prepare('SELECT 1 FROM promotions WHERE code=?').get(p.code)) throw new HttpError(409,'DUPLICATE','Такой промокод уже существует');
+      if(p.product_id && !getAdminProduct(db,p.product_id)) throw new HttpError(400,'PRODUCT','Товар не найден');
+      const id=Number(db.prepare(`INSERT INTO promotions(title,code,kind,amount,expires,minimum,max_uses,per_user,product_id,category,system)
+        VALUES(@title,@code,@kind,@amount,@expires,@minimum,@max_uses,@per_user,@product_id,@category,@system)`).run(p).lastInsertRowid);
+      activity(db,actor,'Создана акция','#'+id+' · '+p.title);
+      return {id};
+    }).immediate();
+  });
+  app.post('/api/admin/promotions/:id/stop',async req=>{
+    const actor=admin(req), {id}=idParamSchema.parse(req.params);
+    db.transaction(()=>{if(db.prepare('UPDATE promotions SET enabled=0 WHERE id=? AND enabled=1').run(id).changes) activity(db,actor,'Остановлена акция','#'+id);})();
+    return {ok:true};
+  });
+  function productChange<T>(req:FastifyRequest,id:number,action:string,change:()=>T) {
+    return db.transaction(()=>{
+      const before=getAdminProduct(db,id);
+      const result=change();
+      const after=getAdminProduct(db,id);
+      const detail=before && after ? Object.keys(after).filter(k=>k!=='updatedAt' && JSON.stringify(before[k as keyof typeof before])!==JSON.stringify(after[k as keyof typeof after])).map(k=>{
+        if(k==='priceKopecks') return 'Цена: '+before.priceKopecks/100+' → '+after.priceKopecks/100+' ₽';
+        if(k==='stock') return 'Остаток: '+before.stock+' → '+after.stock;
+        return k;
+      }).join(', ') : '';
+      activity(db,admin(req),action,'#'+id+' '+(before?.title ?? '')+' '+detail);
+      return result;
+    }).immediate();
+  }
 
   app.get('/api/admin/session', async (req) => ({ ok: true, actor: admin(req), passwordLoginEnabled: Boolean(config.adminPassword) }));
 
@@ -108,26 +151,26 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
     admin(req);
     const input = productInputSchema.parse(req.body);
     reply.code(201);
-    return { product: createProduct(db, input) };
+    return db.transaction(()=>{const product=createProduct(db,input); activity(db,admin(req),'Создан товар','#'+product.id+' '+product.title); return {product};})();
   });
 
   app.put('/api/admin/products/:id', async (req) => {
     admin(req);
     const { id } = idParamSchema.parse(req.params);
     const input = productInputSchema.parse(req.body);
-    return { product: updateProduct(db, id, input) };
+    return { product: productChange(req,id,'Изменён товар',()=>updateProduct(db,id,input)) };
   });
 
   app.patch('/api/admin/products/:id', async (req) => {
     admin(req);
     const { id } = idParamSchema.parse(req.params);
-    return { product: patchProduct(db, id, productPatchSchema.parse(req.body)) };
+    return { product: productChange(req,id,'Изменён товар',()=>patchProduct(db,id,productPatchSchema.parse(req.body))) };
   });
 
   app.delete('/api/admin/products/:id', async (req) => {
     admin(req);
     const { id } = idParamSchema.parse(req.params);
-    const res = deleteProduct(db, id);
+    const res = productChange(req,id,'Удалён товар',()=>deleteProduct(db,id));
     if (res.imageUrl?.startsWith('/uploads/')) {
       await fs.rm(path.join(config.uploadDir, path.basename(res.imageUrl)), { force: true });
     }
@@ -214,7 +257,7 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
     admin(req);
     const { id } = idParamSchema.parse(req.params);
     const { items, ...header } = receiptSaveSchema.parse(req.body);
-    return { receipt: saveReceipt(db, id, header, items) };
+    return db.transaction(()=>{const receipt=saveReceipt(db,id,header,items); activity(db,admin(req),'Изменён черновик','#'+id); return {receipt};})();
   });
 
   app.post('/api/admin/receipts/:id/apply', async (req) => {
@@ -227,7 +270,7 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
   app.delete('/api/admin/receipts/:id', async (req) => {
     admin(req);
     const { id } = idParamSchema.parse(req.params);
-    await deleteDraftReceipt(db, config.receiptsDir, id);
+    await deleteDraftReceipt(db, config.receiptsDir, id,admin(req));
     return { ok: true };
   });
 
