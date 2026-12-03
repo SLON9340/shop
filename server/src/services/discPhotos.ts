@@ -1,7 +1,7 @@
 import { detectPlatform, type ParsedInvoice } from './invoicePdf.js';
 
 export type PhotoMode = 'invoice' | 'cover' | 'stack';
-interface DiscLine { text: string; height: number }
+interface DiscLine { text: string; rawText?: string; height: number }
 
 const platformLabel = /\b(?:PlayStation\s*[45]|PS\s*[45]|Nintendo\s+Switch(?:\s+2)?)\b/gi;
 const packaging = /^(?:полностью|на русском|русск(?:ие|ая)|для детей|для лиц|playstation studios|blu-ray|pegi|usk|www\.|официальн|лицензионн|языке$|studios$|sumo$|digital$)/iu;
@@ -21,8 +21,8 @@ export function appendDiscPhoto(parsed: ParsedInvoice, lines: DiscLine[], mode: 
   const platformLine = [...lines].filter(line => detectPlatform(line.text).platform).sort((a, b) => b.height - a.height)[0];
   for (const group of groups) {
     const title = group.map(line => line.title).join(' ').slice(0, 200);
-    const raw = group.map(line => line.text).join(' ');
-    const platform = detectPlatform(mode === 'cover' ? platformLine?.text ?? '' : raw);
+    const raw = group.map(line => line.rawText ?? line.text).join(' ');
+    const platform = detectPlatform(mode === 'cover' ? platformLine?.text ?? '' : group[0]!.text);
     parsed.items.push({
       position: parsed.items.length + 1, title, rawText: `Фото ${page}: ${raw}`.slice(0, 1000), quantity: 1,
       unitCostKopecks: 0, vatIncluded: false, condition: 'new', ...platform,

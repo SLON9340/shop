@@ -1,3 +1,4 @@
+import { spineLines } from './discSpines.js';
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import { HttpError } from '../errors.js';
@@ -10,6 +11,7 @@ const index = z.coerce.number().int().nonnegative().default(0);
 const vertex = z.object({ x: index, y: index });
 const word = z.object({ text: z.string(), boundingBox: z.object({ vertices: z.array(vertex).min(2) }) });
 const annotation = z.object({
+  width: index.optional(),
   tables: z.array(z.object({
     cells: z.array(z.object({ rowIndex: index, columnIndex: index, text: z.string().default('') })),
   })).default([]),
@@ -82,9 +84,7 @@ export async function recognizePage(config: VisionConfig, bytes: Uint8Array, for
 
 export async function recognizeDiscLines(config: VisionConfig, bytes: Uint8Array, format: VisionFormat, page: number, stack: boolean) {
   const data = await recognize(config, bytes, format, page, 'page');
-  if (stack) return invoiceLines({ ...data, tables: [] }).map(line => ({
-    text: line.cells.map(c => c.text).join(' '), height: line.h,
-  }));
+  if (stack) return spineLines(data.blocks.flatMap(block => block.lines.flatMap(line => line.words)), data.width);
   return data.blocks.flatMap(block => block.lines.filter(line => line.words.length).map(line => {
     const heights = line.words.map(w => {
       const ys = w.boundingBox.vertices.map(v => v.y);
