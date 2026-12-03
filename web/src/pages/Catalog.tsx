@@ -110,7 +110,6 @@ export function Catalog() {
   }, []);
 
   const activeFilters = useMemo(() => [productType, genreId, inStock ? '1' : '', min, max].filter(Boolean).length, [productType, genreId, inStock, min, max]);
-  const hasDemo = products?.some((p) => p.isDemo);
 
   const resetAll = () => {
     setSearch('');
@@ -142,12 +141,13 @@ export function Catalog() {
         </div>
       </section>
 
-      {hasDemo && (
-        <div className="notice notice-warning" role="note">
-          Сейчас в каталоге <b>тестовые товары</b>: названия, цены и остатки ненастоящие. Их нужно заменить реальными в панели
-          администратора.
-        </div>
-      )}
+      <section className="card stack" aria-label="О магазине">
+        <a href="https://www.avito.ru/user/d739b5689700ac146eb10ba82fe469eb/profile?src=sharing" target="_blank" rel="noopener noreferrer">🛍️ Магазин на Авито</a>
+        <a href="https://t.me/OPENGAMER5" target="_blank" rel="noopener noreferrer" onClick={e => {
+          if (inTelegram) { e.preventDefault(); openSellerChat('OPENGAMER5'); }
+        }}>📰 Новостная группа</a>
+        <div>📦 Тысячи доставок, 10 лет опыта и безупречная история сделок.</div>
+      </section>
 
       <div className="search">
         <input
