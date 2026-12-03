@@ -36,11 +36,20 @@ export function migrate(db: DB, dir = MIGRATIONS_DIR): string[] {
   for (const file of files) {
     if (applied.has(file)) continue;
     const sql = fs.readFileSync(path.join(dir, file), 'utf8');
-    db.transaction(() => {
-      db.exec(sql);
-      db.prepare('INSERT INTO schema_migrations (name) VALUES (?)').run(file);
-    })();
-    done.push(file);
+    const rebuild = file === '005_catalog_types.sql';
+    if (rebuild) db.pragma('foreign_keys = OFF');
+    try {
+      const changed = db.transaction(() => {
+        if (db.prepare('SELECT 1 FROM schema_migrations WHERE name = ?').get(file)) return false;
+        db.exec(sql);
+        if (rebuild && db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Нарушена целостность ссылок при миграции каталога');
+        db.prepare('INSERT INTO schema_migrations (name) VALUES (?)').run(file);
+        return true;
+      }).immediate();
+      if (changed) done.push(file);
+    } finally {
+      if (rebuild) db.pragma('foreign_keys = ON');
+    }
   }
   return done;
 }

@@ -1,4 +1,5 @@
 import { spineLines } from './discSpines.js';
+import { readSwitchBadges } from './switchBadge.js';
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import { HttpError } from '../errors.js';
@@ -12,6 +13,7 @@ const vertex = z.object({ x: index, y: index });
 const word = z.object({ text: z.string(), boundingBox: z.object({ vertices: z.array(vertex).min(2) }) });
 const annotation = z.object({
   width: index.optional(),
+  height: index.optional(),
   tables: z.array(z.object({
     cells: z.array(z.object({ rowIndex: index, columnIndex: index, text: z.string().default('') })),
   })).default([]),
@@ -84,7 +86,19 @@ export async function recognizePage(config: VisionConfig, bytes: Uint8Array, for
 
 export async function recognizeDiscLines(config: VisionConfig, bytes: Uint8Array, format: VisionFormat, page: number, stack: boolean) {
   const data = await recognize(config, bytes, format, page, 'page');
-  if (stack) return spineLines(data.blocks.flatMap(block => block.lines.flatMap(line => line.words)), data.width);
+  if (stack) {
+    const lines = spineLines(data.blocks.flatMap(block => block.lines.flatMap(line => line.words)), data.width);
+    if (data.width && data.height && lines.some(l => !l.hasPlatform)) {
+      const badge = await readSwitchBadges(bytes, data.width, data.height).catch(() => undefined);
+      for (const line of lines) {
+        if (!line.hasPlatform && badge?.(line.center, line.height)) {
+          line.text = 'Nintendo Switch 2 ' + line.text;
+          line.rawText += ' [логотип Nintendo Switch 2]';
+        }
+      }
+    }
+    return lines;
+  }
   return data.blocks.flatMap(block => block.lines.filter(line => line.words.length).map(line => {
     const heights = line.words.map(w => {
       const ys = w.boundingBox.vertices.map(v => v.y);

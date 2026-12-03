@@ -43,3 +43,12 @@ describe('горизонтальные корешки', () => {
     expect(lines.map(l => l.text)).toEqual(['PS4 Journey']);
   });
 });
+
+it('читает основную строку неизвестного названия перед подзаголовком', () => {
+  const words = [
+    word('Sky', 300, 20, 75, 35), word('Riders', 391, 20, 100, 35),
+    word('Northern', 305, 49, 80, 14), word('Roads', 397, 49, 65, 14),
+    word('Deluxe', 702, 22, 110, 30), word('P.J.S.', 40, 20), word('PPSA12345', 1120, 20),
+  ];
+  expect(spineLines(words, 1280).map(l => l.text)).toEqual(['PS5 Sky Riders Northern Roads Deluxe']);
+});

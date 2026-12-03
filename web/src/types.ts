@@ -1,5 +1,6 @@
+import type { ProductType } from './productTypes';
 export type Platform = 'playstation' | 'switch';
-export type Generation = 'PS4' | 'PS5';
+export type Generation = 'PS3' | 'PS4' | 'PS5';
 export type Condition = 'new' | 'used';
 export type OrderStatus = 'new' | 'confirmed' | 'ready' | 'shipped' | 'completed' | 'cancelled';
 
@@ -9,6 +10,7 @@ export interface Product {
   platform: Platform;
   generation: Generation | null;
   genre: { id: number; name: string } | null;
+  productType: ProductType;
   condition: Condition;
   priceKopecks: number;
   stock: number;
@@ -111,6 +113,7 @@ export interface ReceiptItem {
   matchKind: MatchKind;
   platform: Platform | null;
   generation: Generation | null;
+  productType: ProductType;
   condition: Condition;
   genreName: string | null;
   salePriceKopecks: number | null;

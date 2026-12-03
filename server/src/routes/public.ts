@@ -41,6 +41,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
         platform: q.platform,
         generation: q.platform === 'switch' ? undefined : q.generation,
         genreId: q.genreId,
+        productType: q.productType,
         inStock: q.inStock,
         minPriceKopecks: q.minPrice,
         maxPriceKopecks: q.maxPrice,

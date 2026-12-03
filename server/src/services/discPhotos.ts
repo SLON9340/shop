@@ -3,7 +3,7 @@ import { detectPlatform, type ParsedInvoice } from './invoicePdf.js';
 export type PhotoMode = 'invoice' | 'cover' | 'stack';
 interface DiscLine { text: string; rawText?: string; height: number }
 
-const platformLabel = /\b(?:PlayStation\s*[45]|PS\s*[45]|Nintendo\s+Switch(?:\s+2)?)\b/gi;
+const platformLabel = /\b(?:PlayStation\s*[345]|PS\s*[345]|Nintendo\s+Switch(?:\s+2)?)\b/gi;
 const packaging = /^(?:полностью|на русском|русск(?:ие|ая)|для детей|для лиц|playstation studios|blu-ray|pegi|usk|www\.|официальн|лицензионн|языке$|studios$|sumo$|digital$)/iu;
 
 /** На обложке собираем крупные строки названия, у стопки одна строка соответствует корешку. */

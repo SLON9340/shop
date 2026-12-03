@@ -47,6 +47,23 @@ function keyboard(...buttons: ({ text: string } | null)[]) {
   return rows.length ? { reply_markup: { inline_keyboard: rows } } : {};
 }
 
+function catalogKeyboard(config: AppConfig, admin: boolean) {
+  const base = appBase(config);
+  if (!base) return {};
+  const link = (text: string, path: string) => ({ text, web_app: { url: base + path } });
+  const category = (text: string, type: string) => link(text, '/?productType=' + type);
+  const rows = [
+    [link('Открыть ' + config.shopName, '/')],
+    ['PS3', 'PS4', 'PS5'].map(g => link(g, '/?platform=playstation&generation=' + g)),
+    [link('Nintendo Switch 2', '/?platform=switch')],
+    [category('Игры', 'game'), category('Консоли', 'console')],
+    [category('Геймпады', 'controller'), category('Зарядки', 'charger'), category('Аксессуары', 'accessory')],
+    [category('Аккаунты PSN', 'psn'), category('Подписки PS Plus', 'ps_plus')],
+  ];
+  if (admin) rows.push([link('Управление товарами', '/admin'), link('Поступления', '/admin/receipts')]);
+  return { reply_markup: { inline_keyboard: rows } };
+}
+
 export function receiptReplyText(r: CreatedReceipt, shopName: string): string {
   if (r.duplicate) {
     return r.status === 'applied'
@@ -150,10 +167,10 @@ export async function handleUpdate(ctx: AppContext, api: TelegramApi, update: Tg
       await reply(
         'Пришлите накладную или фото дисков. Для обложки подпишите фото «диск», для корешков — «стопка». Я распознаю позиции и подготовлю черновик.\n' +
           'Резервная копия базы приходит сюда каждую ночь; сделать её сейчас — команда /backup.',
-        keyboard(shopButton, receiptsButton),
+        catalogKeyboard(config, true),
       );
     } else {
-      await reply(`Здравствуйте! Это бот магазина ${escapeHtml(config.shopName)}. Каталог и заказ — по кнопке ниже.`, keyboard(shopButton));
+      await reply(`Здравствуйте! Выберите платформу или раздел магазина ${escapeHtml(config.shopName)}.`, catalogKeyboard(config, false));
     }
   } catch (err) {
     if (err instanceof HttpError) {

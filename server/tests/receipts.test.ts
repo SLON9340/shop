@@ -44,7 +44,7 @@ describe('разбор накладной', () => {
     expect(r.items[0]).toMatchObject({ quantity: 3, unitCostKopecks: 3000_00, platform: 'playstation', generation: 'PS5', vatIncluded: true });
     expect(r.items[1]!.title).toBe('Игра Вымышленное приключение для PlayStation 4 с очень длинным названием издания');
     expect(r.items[1]).toMatchObject({ quantity: 1, unitCostKopecks: 1500_60, generation: 'PS4' });
-    expect(r.items[2]).toMatchObject({ quantity: 2, unitCostKopecks: 3600_00, platform: 'switch' });
+    expect(r.items[2]).toMatchObject({ quantity: 2, unitCostKopecks: 3600_00, platform: null });
     expect(r.documentTotalKopecks).toBe(17_700_60);
     expect(r.warnings.join(' ')).not.toMatch(/не совпадает/);
   });
@@ -53,13 +53,13 @@ describe('разбор накладной', () => {
     const r = parseInvoice([
       [
         line(500, [20, '№'], [80, 'Наименование'], [300, 'Кол-во'], [400, 'Цена'], [500, 'Сумма']),
-        line(480, [20, '1'], [80, 'Тестовая игра Switch'], [250, 'шт'], [300, '1,000'], [400, '1 999,00'], [500, '1 999,00']),
+        line(480, [20, '1'], [80, 'Тестовая игра Switch 2'], [250, 'шт'], [300, '1,000'], [400, '1 999,00'], [500, '1 999,00']),
         line(470, [20, '2'], [80, 'Другая тестовая игра PS5 б/у'], [250, 'шт'], [300, '4'], [400, '500,25'], [500, '2 001,00']),
         line(450, [20, 'Итого'], [500, '4 000,00']),
       ],
     ]);
     expect(r.items).toHaveLength(2);
-    expect(r.items[0]).toMatchObject({ title: 'Тестовая игра Switch', quantity: 1, unitCostKopecks: 1999_00, vatIncluded: false, platform: 'switch' });
+    expect(r.items[0]).toMatchObject({ title: 'Тестовая игра Switch 2', quantity: 1, unitCostKopecks: 1999_00, vatIncluded: false, platform: 'switch' });
     expect(r.items[1]).toMatchObject({ quantity: 4, unitCostKopecks: 500_25, condition: 'used', generation: 'PS5' });
     expect(r.documentTotalKopecks).toBe(4000_00);
   });
@@ -116,6 +116,7 @@ describe('поступления через админку', () => {
       ...i,
       salePriceKopecks: idx === 0 ? null : 4500_00,
       imageUrl: idx === 1 ? 'https://example.com/cover.jpg' : null,
+      platform: idx === 2 ? 'switch' : i.platform,
       publish: idx !== 2,
     }));
     const saved = await app.inject({ method: 'PUT', url: `/api/admin/receipts/${created.id}`, headers: admin, payload: { supplierName: 'ООО «Тестовый поставщик»', items } });
@@ -202,6 +203,21 @@ describe('бот: приём накладных', () => {
     return { api, calls };
   }
   const secret = { 'x-telegram-bot-api-secret-token': webhookSecret(BOT_TOKEN) };
+  it.each([555, ADMIN_TG_ID])('бот открывает фильтры магазина для пользователя %s', async (id) => {
+    const { api, calls } = fakeTelegram(SAMPLE_PDF);
+    const { app } = await makeApp({ APP_URL: 'https://shop.example' }, api);
+    await app.inject({ method: 'POST', url: '/api/telegram/webhook', headers: secret, payload: {
+      update_id: 1, message: { message_id: 1, from: { id }, chat: { id, type: 'private' }, text: '/start' },
+    } });
+    const sent = calls.find(c => c.method === 'sendMessage')!;
+    const keyboard = sent.body.reply_markup as { inline_keyboard: { text: string; web_app: { url: string } }[][] };
+    const buttons = keyboard.inline_keyboard.flat();
+    expect(buttons.find(b => b.text === 'PS3')?.web_app.url).toBe('https://shop.example/?platform=playstation&generation=PS3');
+    expect(buttons.filter(b => b.text.includes('Switch')).map(b => b.text)).toEqual(['Nintendo Switch 2']);
+    expect(buttons.filter(b => b.web_app.url.includes('productType='))).toHaveLength(7);
+    expect(buttons.some(b => b.text === 'Поступления')).toBe(id === ADMIN_TG_ID);
+    await app.close();
+  });
   const docUpdate = (fromId: number, chatType = 'private', updateId = 1) => ({
     update_id: updateId,
     message: {

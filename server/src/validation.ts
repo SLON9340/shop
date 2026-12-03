@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { productTypes } from './services/productTypes.js';
 import { ORDER_STATUSES } from './services/orders.js';
 
 /** Убираем управляющие и «невидимые» символы (в т.ч. смену направления текста), схлопываем пробелы. */
@@ -49,11 +50,13 @@ const boolish = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
   .transform((v) => v === true || v === 'true' || v === '1');
 
+
 export const productQuerySchema = z.object({
   q: text(0, 100).optional(),
   platform: z.enum(['playstation', 'switch']).optional(),
-  generation: z.enum(['PS4', 'PS5']).optional(),
+  generation: z.enum(['PS3', 'PS4', 'PS5']).optional(),
   genreId: id.optional(),
+  productType: z.enum(productTypes).optional(),
   inStock: boolish.optional(),
   minPrice: z.coerce.number().int().min(0).max(MAX_KOPECKS).optional(),
   maxPrice: z.coerce.number().int().min(0).max(MAX_KOPECKS).optional(),
@@ -81,8 +84,9 @@ export const imageUrlSchema = z
 export const productInputSchema = z
   .object({
     title: text(1, 150),
+    productType: z.enum(productTypes).optional(),
     platform: z.enum(['playstation', 'switch']),
-    generation: z.enum(['PS4', 'PS5']).nullable().optional(),
+    generation: z.enum(['PS3', 'PS4', 'PS5']).nullable().optional(),
     genreName: text(0, 50).nullable().optional(),
     condition: z.enum(['new', 'used']),
     priceKopecks: z.number().int().min(0).max(MAX_KOPECKS),
@@ -94,7 +98,10 @@ export const productInputSchema = z
     searchKeywords: text(0, 300).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.platform === 'playstation' && !v.generation) {
+    if ((v.productType === 'psn' || v.productType === 'ps_plus') && v.platform !== 'playstation') {
+      ctx.addIssue({ code: 'custom', path: ['platform'], message: 'Выберите PlayStation для этой услуги' });
+    }
+    if (v.platform === 'playstation' && !v.generation && (!v.productType || ['game', 'console'].includes(v.productType))) {
       ctx.addIssue({ code: 'custom', path: ['generation'], message: 'Укажите поколение PlayStation' });
     }
   })
@@ -112,7 +119,7 @@ export const productPatchSchema = z.object({
   purchasePriceKopecks: z.number().int().min(0).max(MAX_KOPECKS).nullable().optional(),
 });
 
-export const adminProductQuerySchema = z.object({
+export const adminProductQuerySchema = productQuerySchema.pick({ platform: true, generation: true, productType: true }).extend({
   q: text(0, 100).optional(),
   lowStock: boolish.optional(),
 });
@@ -136,6 +143,7 @@ const optionalImage = z.union([imageUrlSchema, z.literal(''), z.null()]).optiona
 export const receiptItemSchema = z
   .object({
     title: text(1, 150),
+    productType: z.enum(productTypes).optional(),
     sourceTitle: z.string().max(300).optional().default(''),
     rawText: z.string().max(1000).optional().default(''),
     quantity: z.number().int().min(1).max(100_000),
@@ -145,7 +153,7 @@ export const receiptItemSchema = z
     suggestedProductId: id.nullable().optional().default(null),
     matchKind: z.enum(['alias', 'exact', 'similar', 'none', 'manual']).optional().default('manual'),
     platform: z.enum(['playstation', 'switch']).nullable().optional().default(null),
-    generation: z.enum(['PS4', 'PS5']).nullable().optional().default(null),
+    generation: z.enum(['PS3', 'PS4', 'PS5']).nullable().optional().default(null),
     condition: z.enum(['new', 'used']).optional().default('new'),
     genreName: text(0, 50).nullable().optional().transform((v) => (v ? v : null)),
     salePriceKopecks: z.number().int().min(0).max(MAX_KOPECKS).nullable().optional().default(null),

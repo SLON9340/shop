@@ -10,7 +10,10 @@ import { confirmDialog, getInitData, haptic } from '../telegram';
 import type { AdminProduct, Condition, MatchKind, Receipt, ReceiptAction, ReceiptItem, ReceiptProductBrief } from '../types';
 import { uploadImage } from './upload';
 
-type PlatformKey = '' | 'PS5' | 'PS4' | 'switch';
+import { ProductTypeSelect } from '../components/ProductTypeSelect';
+import { isPlayStationService, type ProductType } from '../productTypes';
+
+type PlatformKey = '' | 'playstation' | 'PS3' | 'PS5' | 'PS4' | 'switch';
 
 interface Draft {
   key: string;
@@ -24,6 +27,7 @@ interface Draft {
   suggested: ReceiptProductBrief | null;
   matchKind: MatchKind;
   platform: PlatformKey;
+  productType: ProductType;
   condition: Condition;
   genreName: string;
   sale: string;
@@ -36,7 +40,7 @@ const nextKey = () => `k${++keySeq}`;
 
 function toPlatformKey(i: { platform: string | null; generation: string | null }): PlatformKey {
   if (i.platform === 'switch') return 'switch';
-  if (i.platform === 'playstation') return i.generation === 'PS4' ? 'PS4' : i.generation === 'PS5' ? 'PS5' : '';
+  if (i.platform === 'playstation') return i.generation === 'PS3' || i.generation === 'PS4' || i.generation === 'PS5' ? i.generation : 'playstation';
   return '';
 }
 
@@ -53,6 +57,7 @@ function toDraft(i: ReceiptItem, discPhoto?: boolean): Draft {
     suggested: i.suggestedProduct,
     matchKind: i.matchKind,
     platform: toPlatformKey(i),
+    productType: i.productType,
     condition: i.condition,
     genreName: i.genreName ?? '',
     sale: i.salePriceKopecks === null ? '' : kopecksToInput(i.salePriceKopecks),
@@ -74,6 +79,7 @@ function emptyDraft(): Draft {
     suggested: null,
     matchKind: 'manual',
     platform: '',
+    productType: 'game',
     condition: 'new',
     genreName: '',
     sale: '',
@@ -95,7 +101,7 @@ function draftProblems(d: Draft): string[] {
   if (costOf(d) === null) p.push('закупочная цена');
   if (d.action === 'add_stock' && !d.product) p.push('товар для пополнения');
   if (d.action === 'create') {
-    if (!d.platform) p.push('платформа');
+    if (!d.platform || (d.platform === 'playstation' && ['game', 'console'].includes(d.productType))) p.push('платформа');
     if (!saleOf(d)) p.push('цена продажи');
   }
   if (d.sale.trim() && saleOf(d) === null) p.push('цена продажи в рублях');
@@ -115,9 +121,10 @@ function toPayload(d: Draft) {
     suggestedProductId: d.suggested?.id ?? null,
     matchKind: d.matchKind,
     platform,
-    generation: d.platform === 'PS4' || d.platform === 'PS5' ? d.platform : null,
+    generation: d.platform === 'PS3' || d.platform === 'PS4' || d.platform === 'PS5' ? d.platform : null,
+    productType: d.productType,
     condition: d.condition,
-    genreName: d.genreName.trim() || null,
+    genreName: d.productType === 'game' ? d.genreName.trim() || null : null,
     salePriceKopecks: saleOf(d),
     imageUrl: d.imageUrl.trim() || null,
     publish: d.publish,
@@ -474,7 +481,7 @@ function ItemCard({ d, index, readOnly, genres, serverError, onChange, onRemove 
   const coverProduct = {
     title: d.title || 'Без названия',
     platform: d.platform === 'switch' ? ('switch' as const) : ('playstation' as const),
-    generation: d.platform === 'PS4' || d.platform === 'PS5' ? d.platform : null,
+    generation: d.platform === 'PS3' || d.platform === 'PS4' || d.platform === 'PS5' ? d.platform : null,
     imageUrl: d.imageUrl || (d.action === 'add_stock' ? (d.product?.imageUrl ?? null) : null),
   };
 
@@ -537,19 +544,22 @@ function ItemCard({ d, index, readOnly, genres, serverError, onChange, onRemove 
               </button>
             </div>
           )}
+          <ProductTypeSelect value={d.productType} onChange={v => v && onChange({ productType: v, ...(isPlayStationService(v) && { platform: 'playstation', condition: 'new' }) })} disabled={readOnly} />
           <div className="row">
             <label className="field">
               <span className="label">Платформа</span>
               <select className="input" value={d.platform} disabled={readOnly} aria-invalid={!d.platform} onChange={(e) => onChange({ platform: e.target.value as PlatformKey })}>
                 <option value="">—</option>
+                <option value="playstation">PlayStation · без поколения</option>
+                <option value="PS3">PlayStation 3</option>
                 <option value="PS5">PlayStation 5</option>
                 <option value="PS4">PlayStation 4</option>
-                <option value="switch">Nintendo Switch</option>
+                {!isPlayStationService(d.productType) && <option value="switch">Nintendo Switch 2</option>}
               </select>
             </label>
             <label className="field">
               <span className="label">Состояние</span>
-              <select className="input" value={d.condition} disabled={readOnly} onChange={(e) => onChange({ condition: e.target.value as Condition })}>
+              <select className="input" value={d.condition} disabled={readOnly || isPlayStationService(d.productType)} onChange={(e) => onChange({ condition: e.target.value as Condition })}>
                 {(['new', 'used'] as const).map((v) => (
                   <option key={v} value={v}>
                     {CONDITION_LABEL[v]}
@@ -563,10 +573,10 @@ function ItemCard({ d, index, readOnly, genres, serverError, onChange, onRemove 
               <span className="label">Цена продажи, ₽</span>
               <input className="input" inputMode="decimal" value={d.sale} disabled={readOnly} aria-invalid={!s} placeholder="Ваша цена" onChange={(e) => onChange({ sale: e.target.value })} />
             </label>
-            <label className="field">
+            {d.productType === 'game' && <label className="field">
               <span className="label">Жанр</span>
               <input className="input" list="receipt-genres" value={d.genreName} disabled={readOnly} maxLength={50} onChange={(e) => onChange({ genreName: e.target.value })} />
-            </label>
+            </label>}
           </div>
           <PriceLine sale={s} cost={c} />
           <datalist id="receipt-genres">

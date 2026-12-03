@@ -3,11 +3,14 @@ import { escapeLike, normalizeSearch } from '../db.js';
 import { HttpError } from '../errors.js';
 import { smartSearch } from './search.js';
 
+import type { ProductType } from './productTypes.js';
+
 export type Platform = 'playstation' | 'switch';
-export type Generation = 'PS4' | 'PS5';
+export type Generation = 'PS3' | 'PS4' | 'PS5';
 export type Condition = 'new' | 'used';
 
 export interface ProductRow {
+  product_type: ProductType;
   id: number;
   title: string;
   platform: Platform;
@@ -37,6 +40,7 @@ function newCutoff(days: number): string {
 }
 
 export interface ProductDto {
+  productType: ProductType;
   id: number;
   title: string;
   platform: Platform;
@@ -64,6 +68,7 @@ export interface AdminProductDto extends ProductDto {
 /** Публичное представление товара: только явно перечисленные поля, без закупочной цены. */
 export function toProductDto(r: ProductRow, newDays = DEFAULT_NEW_ARRIVAL_DAYS): ProductDto {
   return {
+    productType: r.product_type,
     id: r.id,
     title: r.title,
     platform: r.platform,
@@ -90,12 +95,13 @@ export function toAdminProductDto(r: ProductRow, newDays = DEFAULT_NEW_ARRIVAL_D
   };
 }
 
-const SELECT = `SELECT p.id, p.title, p.platform, p.generation, p.genre_id, g.name AS genre_name, p.condition,
+const SELECT = `SELECT p.product_type, p.id, p.title, p.platform, p.generation, p.genre_id, g.name AS genre_name, p.condition,
   p.price_kopecks, p.stock, p.description, p.image_url, p.is_active, p.is_demo, p.updated_at, p.purchase_price_kopecks,
   p.arrived_at, p.search_keywords
   FROM products p LEFT JOIN genres g ON g.id = p.genre_id`;
 
 export interface ProductFilter {
+  productType?: ProductType;
   q?: string;
   platform?: Platform;
   generation?: Generation;
@@ -145,6 +151,10 @@ function queryProducts(db: DB, f: ProductFilter): ProductRow[] {
     where.push('p.generation = ?');
     args.push(f.generation);
   }
+  if (f.productType) {
+    where.push('p.product_type = ?');
+    args.push(f.productType);
+  }
   if (f.genreId) {
     where.push('p.genre_id = ?');
     args.push(f.genreId);
@@ -174,7 +184,7 @@ function queryProducts(db: DB, f: ProductFilter): ProductRow[] {
   }
   // Поиск: отбор и ранжирование в коде (опечатки, транслит, раскладка). Каталог небольшой — это быстро.
   const rows = db.prepare(`${SELECT} WHERE ${where.join(' AND ')}`).all(...args) as ProductRow[];
-  const platformWords = (r: ProductRow) => (r.platform === 'switch' ? 'switch nintendo' : `playstation ${r.generation ?? ''}`);
+  const platformWords = (r: ProductRow) => (r.platform === 'switch' ? 'Nintendo Switch 2' : `playstation ${r.generation ?? ''}`);
   const found = smartSearch(rows, q, (r) => [r.title, r.search_keywords, r.genre_name ?? '', platformWords(r)]);
   const cmp = compareRows(sort);
   found.sort((a, b) => {
@@ -231,6 +241,7 @@ export function upsertGenre(db: DB, name: string): number {
 }
 
 export interface ProductInput {
+  productType?: ProductType;
   title: string;
   platform: Platform;
   generation: Generation | null;
@@ -253,11 +264,12 @@ export function createProduct(db: DB, input: ProductInput): AdminProductDto {
     const genreId = input.genreName ? upsertGenre(db, input.genreName) : null;
     const info = db
       .prepare(
-        `INSERT INTO products (title, title_search, platform, generation, genre_id, condition, price_kopecks, stock,
+        `INSERT INTO products (product_type, title, title_search, platform, generation, genre_id, condition, price_kopecks, stock,
            description, image_url, is_active, is_demo, purchase_price_kopecks, search_keywords, arrived_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
       )
       .run(
+        input.productType ?? 'game',
         input.title,
         normalizeSearch(input.title),
         input.platform,
@@ -282,7 +294,7 @@ export function updateProduct(db: DB, id: number, input: ProductInput): AdminPro
     const genreId = input.genreName ? upsertGenre(db, input.genreName) : null;
     const info = db
       .prepare(
-        `UPDATE products SET title = ?, title_search = ?, platform = ?, generation = ?, genre_id = ?, condition = ?,
+        `UPDATE products SET product_type = COALESCE(?, product_type), title = ?, title_search = ?, platform = ?, generation = ?, genre_id = ?, condition = ?,
            price_kopecks = ?, stock = ?, description = ?, image_url = ?, is_active = ?,
            purchase_price_kopecks = CASE WHEN ? THEN ? ELSE purchase_price_kopecks END,
            search_keywords = COALESCE(?, search_keywords),
@@ -290,6 +302,7 @@ export function updateProduct(db: DB, id: number, input: ProductInput): AdminPro
          WHERE id = ? AND deleted_at IS NULL`,
       )
       .run(
+        input.productType ?? null,
         input.title,
         normalizeSearch(input.title),
         input.platform,

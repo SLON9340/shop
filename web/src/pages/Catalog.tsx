@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ProductTypeSelect } from '../components/ProductTypeSelect';
 import { api } from '../api';
 import { useCart } from '../cart';
 import { BottomAction } from '../components/BottomAction';
@@ -10,7 +11,7 @@ import { useShop } from '../shop';
 import { inTelegram, openSellerChat } from '../telegram';
 import type { Product, ProductSort } from '../types';
 
-const FILTER_KEYS = ['q', 'platform', 'generation', 'genreId', 'inStock', 'min', 'max', 'newOnly'] as const;
+const FILTER_KEYS = ['q', 'platform', 'generation', 'genreId', 'productType', 'inStock', 'min', 'max', 'newOnly'] as const;
 
 const SORT_LABEL: Record<ProductSort, string> = {
   default: 'По названию',
@@ -27,11 +28,13 @@ export function Catalog() {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [genres, setGenres] = useState<{ id: number; name: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(() => params.has('productType'));
+  const latest = useRef(0);
   const [search, setSearch] = useState(params.get('q') ?? '');
 
   const platform = params.get('platform') ?? '';
   const generation = params.get('generation') ?? '';
+  const productType = params.get('productType') ?? '';
   const genreId = params.get('genreId') ?? '';
   const inStock = params.get('inStock') === '1';
   const min = params.get('min') ?? '';
@@ -70,6 +73,7 @@ export function Catalog() {
   const priceError = (min && minK === null) || (max && maxK === null) ? 'Цена — число, например 1500' : null;
 
   const load = useCallback(() => {
+    const request = ++latest.current;
     setError(null);
     setProducts(null);
     api<{ products: Product[] }>('/api/products', {
@@ -77,7 +81,7 @@ export function Catalog() {
         q,
         platform,
         generation: platform === 'playstation' ? generation : '',
-        genreId,
+        productType, genreId,
         inStock: inStock ? 'true' : '',
         minPrice: minK ?? undefined,
         maxPrice: maxK ?? undefined,
@@ -85,12 +89,13 @@ export function Catalog() {
         sort: sort === 'default' ? '' : sort,
       },
     })
-      .then((r) => setProducts(r.products))
-      .catch((e: Error) => setError(e.message));
-  }, [q, platform, generation, genreId, inStock, minK, maxK, newOnly, sort]);
+      .then((r) => { if (request === latest.current) setProducts(r.products); })
+      .catch((e: Error) => { if (request === latest.current) setError(e.message); });
+  }, [q, platform, generation, productType, genreId, inStock, minK, maxK, newOnly, sort]);
 
   useEffect(() => {
     load();
+    return () => { latest.current++; };
   }, [load]);
   // Лента «Новые поступления» на главной.
   useEffect(() => {
@@ -104,7 +109,7 @@ export function Catalog() {
       .catch(() => setGenres([]));
   }, []);
 
-  const activeFilters = useMemo(() => [genreId, inStock ? '1' : '', min, max].filter(Boolean).length, [genreId, inStock, min, max]);
+  const activeFilters = useMemo(() => [productType, genreId, inStock ? '1' : '', min, max].filter(Boolean).length, [productType, genreId, inStock, min, max]);
   const hasDemo = products?.some((p) => p.isDemo);
 
   const resetAll = () => {
@@ -151,7 +156,7 @@ export function Catalog() {
           placeholder="Поиск: название, «гта», «фифа»…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          aria-label="Поиск по названию игры"
+          aria-label="Поиск по названию товара"
           maxLength={100}
           enterKeyHint="search"
         />
@@ -161,7 +166,7 @@ export function Catalog() {
         {[
           ['', 'Все'],
           ['playstation', 'PlayStation'],
-          ['switch', 'Nintendo Switch'],
+          ['switch', 'Nintendo Switch 2'],
         ].map(([v, label]) => (
           <button key={v} type="button" className={`chip ${platform === v ? 'chip-active' : ''}`} aria-pressed={platform === v} onClick={() => setParam('platform', v!)}>
             {label}
@@ -183,7 +188,8 @@ export function Catalog() {
       {platform === 'playstation' && (
         <div className="chips" role="group" aria-label="Поколение PlayStation">
           {[
-            ['', 'PS4 и PS5'],
+            ['', 'Все поколения'],
+            ['PS3', 'PS3'],
             ['PS4', 'PS4'],
             ['PS5', 'PS5'],
           ].map(([v, label]) => (
@@ -196,6 +202,7 @@ export function Catalog() {
 
       {showFilters && (
         <div className="card filters">
+          <ProductTypeSelect value={productType} onChange={v => setParam('productType', v)} all />
           <label className="field">
             <span className="label">Жанр</span>
             <select className="input" value={genreId} onChange={(e) => setParam('genreId', e.target.value)}>
@@ -273,7 +280,7 @@ export function Catalog() {
         <>
           <div className="result-bar">
             <span className="muted small">
-              {products.length} {plural(products.length, 'игра', 'игры', 'игр')}
+              {products.length} {plural(products.length, 'товар', 'товара', 'товаров')}
               {q && sort === 'default' ? ' · по совпадению' : ''}
             </span>
             <select className="sort-select" value={sort} onChange={(e) => setParam('sort', e.target.value === 'default' ? '' : e.target.value)} aria-label="Сортировка">

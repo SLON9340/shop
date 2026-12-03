@@ -1,7 +1,7 @@
 {
   "name": "game-shop-tma",
   "private": true,
-  "description": "Telegram Mini App магазина физических игр для PlayStation и Nintendo Switch",
+  "description": "Telegram Mini App магазина игр, консолей, аксессуаров и цифровых услуг для PlayStation и Nintendo Switch 2",
   "scripts": {
     "install:all": "npm ci --prefix server && npm ci --prefix web",
     "dev:server": "npm run dev --prefix server",

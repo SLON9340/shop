@@ -216,9 +216,10 @@ function findDataRow(line: PdfLine, lineIndex: number): DataRow | null {
 
 export function detectPlatform(title: string): { platform: Platform | null; generation: Generation | null } {
   // Границы слов задаём явно: \b в JS не понимает кириллицу.
-  if (/(?<![\p{L}\p{N}])(PS\s?-?5|PlayStation\s*5|ПС\s?5)(?![\p{L}\p{N}])/iu.test(title)) return { platform: 'playstation', generation: 'PS5' };
-  if (/(?<![\p{L}\p{N}])(PS\s?-?4|PlayStation\s*4|ПС\s?4)(?![\p{L}\p{N}])/iu.test(title)) return { platform: 'playstation', generation: 'PS4' };
-  if (/(?<![\p{L}\p{N}])(Switch|NSW?|Nintendo)(?![\p{L}\p{N}])/iu.test(title)) return { platform: 'switch', generation: null };
+  const mentions = title.matchAll(/(?<![\p{L}\p{N}])(?:PS|PlayStation|ПС)[\s-]*([345])(?![\p{L}\p{N}])/giu);
+  const generations = new Set(Array.from(mentions, m => ('PS' + m[1]) as Generation));
+  if (generations.size) return { platform: 'playstation', generation: generations.size === 1 ? [...generations][0]! : null };
+  if (/(?<![\p{L}\p{N}])((?:Nintendo\s*)?Switch[\s-]*2|NSW?2)(?![\p{L}\p{N}])/iu.test(title)) return { platform: 'switch', generation: null };
   return { platform: null, generation: null };
 }
 

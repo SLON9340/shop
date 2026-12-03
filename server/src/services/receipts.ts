@@ -5,6 +5,9 @@ import type { DB } from '../db.js';
 import { normalizeSearch } from '../db.js';
 import { HttpError } from '../errors.js';
 import type { ParsedInvoice } from './invoicePdf.js';
+import type { PhotoMode } from './discPhotos.js';
+import { inferProductType, type ProductType } from './productTypes.js';
+import { corroboratesTitle, spineSerialAlias } from './discSpines.js';
 import { checkBatch, readInvoice, type InvoiceFile } from './invoiceImport.js';
 import type { VisionConfig } from './visionOcr.js';
 import { createProduct, type Condition, type Generation, type Platform } from './products.js';
@@ -13,6 +16,7 @@ export type ReceiptAction = 'add_stock' | 'create' | 'skip';
 export type MatchKind = 'alias' | 'exact' | 'similar' | 'none' | 'manual';
 
 export interface ReceiptItemInput {
+  productType?: ProductType;
   title: string;
   sourceTitle?: string;
   rawText?: string;
@@ -59,6 +63,7 @@ interface ReceiptRow {
 }
 
 interface ItemRow {
+  product_type: ProductType;
   id: number;
   position: number;
   raw_text: string;
@@ -106,7 +111,8 @@ export function aliasKey(title: string): string {
 
 function tokens(title: string): Set<string> {
   const words = aliasKey(title)
-    .replace(/playstation\s*([45])/g, 'ps$1')
+    .replace(/\b(?:nintendo\s+)?switch\s*2\b/g, ' ')
+    .replace(/playstation\s*([345])/g, 'ps$1')
     .split(' ')
     .filter((w) => w && !STOP_WORDS.has(w) && !/^ps\d$/.test(w));
   return new Set(words);
@@ -120,6 +126,8 @@ function similarity(a: Set<string>, b: Set<string>): number {
 }
 
 interface Candidate {
+  condition: Condition;
+  product_type: ProductType;
   id: number;
   title: string;
   platform: Platform;
@@ -132,20 +140,24 @@ export function matchProduct(
   platform: Platform | null,
   generation: Generation | null,
   products: Candidate[],
+  productType: ProductType,
+  condition: Condition,
 ): { productId: number | null; kind: MatchKind } {
   const alias = db
     .prepare(
       `SELECT a.product_id FROM product_aliases a JOIN products p ON p.id = a.product_id
-       WHERE a.alias = ? AND p.deleted_at IS NULL`,
+       WHERE a.alias = ? AND p.deleted_at IS NULL AND p.product_type = ? AND p.condition = ?
+         AND (? IS NULL OR (p.platform = ? AND p.generation IS ?))`,
     )
-    .get(aliasKey(title)) as { product_id: number } | undefined;
+    .get(aliasKey(title), productType, condition, platform, platform, generation) as { product_id: number } | undefined;
   if (alias) return { productId: alias.product_id, kind: 'alias' };
 
   const t = tokens(title);
   let best: { id: number; score: number } | null = null;
   for (const p of products) {
+    if (p.product_type !== productType || p.condition !== condition) continue;
     if (platform && p.platform !== platform) continue;
-    if (generation && p.generation && p.generation !== generation) continue;
+    if (platform && p.generation !== generation) continue;
     const score = similarity(t, tokens(p.title));
     if (!best || score > best.score) best = { id: p.id, score };
   }
@@ -156,7 +168,7 @@ export function matchProduct(
 
 function loadCandidates(db: DB): Candidate[] {
   return db
-    .prepare('SELECT id, title, platform, generation FROM products WHERE deleted_at IS NULL')
+    .prepare('SELECT id, title, platform, generation, product_type, condition FROM products WHERE deleted_at IS NULL')
     .all() as Candidate[];
 }
 
@@ -166,8 +178,8 @@ function insertItems(db: DB, receiptId: number, items: ReceiptItemInput[]) {
   const stmt = db.prepare(
     `INSERT INTO supplier_receipt_items (receipt_id, position, raw_text, source_title, title, quantity, unit_cost_kopecks,
        action, product_id, suggested_product_id, match_kind, platform, generation, condition, genre_name,
-       sale_price_kopecks, image_url, publish)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       sale_price_kopecks, image_url, publish, product_type)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   items.forEach((i, idx) =>
     stmt.run(
@@ -189,18 +201,31 @@ function insertItems(db: DB, receiptId: number, items: ReceiptItemInput[]) {
       i.salePriceKopecks,
       i.imageUrl,
       i.publish ? 1 : 0,
+      i.productType ?? 'game',
     ),
   );
 }
 
 /** Превращает распознанную накладную в позиции черновика с подобранными товарами. */
-export function itemsFromParsed(db: DB, parsed: ParsedInvoice): ReceiptItemInput[] {
+export function itemsFromParsed(db: DB, parsed: ParsedInvoice, mode: PhotoMode = 'invoice'): ReceiptItemInput[] {
   const products = loadCandidates(db);
   return parsed.items.map((p) => {
-    const m = matchProduct(db, p.title, p.platform, p.generation, products);
+    const productType = mode === 'invoice' ? inferProductType(p.title) : 'game';
+    const platform = productType === 'psn' || productType === 'ps_plus' ? 'playstation' : p.platform;
+    const serialKey = mode === 'stack' && spineSerialAlias(p.rawText);
+    const previous = serialKey && db.prepare(
+      `SELECT p.id, p.title FROM product_aliases a JOIN products p ON p.id = a.product_id
+       WHERE a.alias = ? AND p.deleted_at IS NULL AND p.product_type = 'game' AND p.platform = ? AND p.generation = ? AND p.condition = ?`,
+    ).get(serialKey, p.platform, p.generation, p.condition) as { id: number; title: string } | undefined;
+    const confirmed = previous && corroboratesTitle(p.title, previous.title) ? previous : undefined;
+    const unknownSwitch = !platform && /\bswitch\b/i.test(p.title + ' ' + p.rawText);
+    const m = unknownSwitch ? { productId: null, kind: 'none' as const }
+      : confirmed ? { productId: confirmed.id, kind: 'alias' as const }
+      : matchProduct(db, p.title, platform, p.generation, products, productType, p.condition);
     const sure = m.kind === 'alias' || m.kind === 'exact';
     return {
-      title: p.title,
+      title: confirmed ? confirmed.title : p.title,
+      productType,
       sourceTitle: p.title,
       rawText: p.rawText,
       quantity: p.quantity,
@@ -209,7 +234,7 @@ export function itemsFromParsed(db: DB, parsed: ParsedInvoice): ReceiptItemInput
       productId: sure ? m.productId : null,
       suggestedProductId: m.kind === 'similar' ? m.productId : null,
       matchKind: m.kind,
-      platform: p.platform,
+      platform,
       generation: p.generation,
       condition: p.condition,
       genreName: null,
@@ -298,7 +323,7 @@ export async function importReceipt(
         opts.actor,
       );
     const rid = Number(info.lastInsertRowid);
-    insertItems(db, rid, itemsFromParsed(db, parsed));
+    insertItems(db, rid, itemsFromParsed(db, parsed, opts.mode));
     return summarize(db, rid, false);
   });
   const handle = await fs.open(filePath, 'wx');
@@ -397,6 +422,7 @@ export function getReceipt(db: DB, id: number) {
       id: i.id,
       position: i.position,
       rawText: i.raw_text,
+      productType: i.product_type,
       sourceTitle: i.source_title,
       title: i.title,
       quantity: i.quantity,
@@ -500,7 +526,8 @@ export function applyReceipt(db: DB, id: number, actor: string): ApplyResult {
         if (!i.product_id || !productBrief(db, i.product_id)) errors.push({ position: i.position, message: 'Выберите товар для пополнения' });
       } else {
         if (!i.platform) errors.push({ position: i.position, message: 'Укажите платформу' });
-        else if (i.platform === 'playstation' && !i.generation) errors.push({ position: i.position, message: 'Укажите поколение PlayStation' });
+        else if (i.platform === 'switch' && ['psn', 'ps_plus'].includes(i.product_type)) errors.push({ position: i.position, message: 'Выберите PlayStation для этой услуги' });
+        else if (i.platform === 'playstation' && !i.generation && ['game', 'console'].includes(i.product_type)) errors.push({ position: i.position, message: 'Укажите поколение PlayStation' });
         if (!i.sale_price_kopecks) errors.push({ position: i.position, message: 'Укажите цену продажи' });
       }
     }
@@ -534,6 +561,7 @@ export function applyReceipt(db: DB, id: number, actor: string): ApplyResult {
         const publish = i.publish === 1;
         const created = createProduct(db, {
           title: i.title,
+          productType: i.product_type,
           platform: i.platform!,
           generation: i.platform === 'playstation' ? i.generation : null,
           genreName: i.genre_name,
@@ -552,6 +580,10 @@ export function applyReceipt(db: DB, id: number, actor: string): ApplyResult {
       linkItem.run(productId, i.id);
       const key = aliasKey(i.source_title || i.title);
       if (key) saveAlias.run(key, productId);
+      if (receipt.file_sha256?.startsWith('stack:')) {
+        const serialKey = spineSerialAlias(i.raw_text);
+        if (serialKey) saveAlias.run(serialKey, productId);
+      }
       result.units += i.quantity;
       const after = db.prepare('SELECT title, stock FROM products WHERE id = ?').get(productId) as { title: string; stock: number };
       result.products.push({ id: productId, title: after.title, stock: after.stock, action: i.action === 'add_stock' ? 'add_stock' : 'create' });

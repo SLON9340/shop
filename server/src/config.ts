@@ -149,7 +149,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     shopName: str(env, 'SHOP_NAME') ?? DEFAULT_SHOP_NAME,
     shopDescription:
       str(env, 'SHOP_DESCRIPTION') ??
-      'Физические диски и картриджи для PlayStation и Nintendo Switch. Заказ подтверждает продавец.',
+      'Игры, консоли и аксессуары для PS3, PS4, PS5 и Nintendo Switch 2. Аккаунты PSN и подписки PS Plus. Заказ подтверждает продавец.',
     sellerUsername,
     trustProxy: bool(env, 'TRUST_PROXY', false),
     logLevel: str(env, 'LOG_LEVEL') ?? 'info',

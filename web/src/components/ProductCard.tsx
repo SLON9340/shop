@@ -1,3 +1,4 @@
+import { isPlayStationService, productLabels } from '../productTypes';
 import { Link } from 'react-router-dom';
 import { useCart } from '../cart';
 import { formatRub } from '../format';
@@ -24,11 +25,12 @@ export function ProductCard({ product }: { product: Product }) {
           <div className="badges">
             {product.isNew && <span className="badge badge-new">✨ Новое поступление</span>}
             <span className={`badge badge-${product.platform}`}>{platformLabel(product)}</span>
-            <span className="badge">{CONDITION_LABEL[product.condition]}</span>
+            {!isPlayStationService(product.productType) && <span className="badge">{CONDITION_LABEL[product.condition]}</span>}
             {product.isDemo && <span className="badge badge-demo">Тестовый товар</span>}
           </div>
           <h3 className="product-title">{product.title}</h3>
-          {product.genre && <div className="muted small">{product.genre.name}</div>}
+          {product.productType !== 'game' && <div className="muted small">{productLabels[product.productType]}</div>}
+          {product.productType === 'game' && product.genre && <div className="muted small">{product.genre.name}</div>}
           {product.description && <p className="product-desc">{product.description}</p>}
           <div className="price">{formatRub(product.priceKopecks)}</div>
           <StockText stock={product.stock} />

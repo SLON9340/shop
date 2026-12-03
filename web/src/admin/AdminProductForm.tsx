@@ -8,7 +8,11 @@ import { confirmDialog } from '../telegram';
 import type { AdminProduct, Condition, Generation, Platform } from '../types';
 import { uploadImage } from './upload';
 
+import { ProductTypeSelect } from '../components/ProductTypeSelect';
+import { isPlayStationService, type ProductType } from '../productTypes';
+
 interface FormState {
+  productType: ProductType;
   title: string;
   platform: Platform;
   generation: Generation | '';
@@ -25,6 +29,7 @@ interface FormState {
 
 const EMPTY: FormState = {
   title: '',
+  productType: 'game',
   platform: 'playstation',
   generation: 'PS5',
   genreName: '',
@@ -61,6 +66,7 @@ export function AdminProductForm() {
         setIsDemo(p.isDemo);
         setForm({
           title: p.title,
+          productType: p.productType,
           platform: p.platform,
           generation: p.generation ?? '',
           genreName: p.genre?.name ?? '',
@@ -105,7 +111,7 @@ export function AdminProductForm() {
     if (!form.title.trim()) errs.title = 'Укажите название';
     if (priceKopecks === null) errs.priceKopecks = 'Цена в рублях, например 2990 или 2990,50';
     if (stock === null) errs.stock = 'Целое число от 0';
-    if (form.platform === 'playstation' && !form.generation) errs.generation = 'Выберите поколение';
+    if (form.platform === 'playstation' && !form.generation && ['game', 'console'].includes(form.productType)) errs.generation = 'Выберите поколение';
     setErrors(errs);
     if (Object.keys(errs).length) return;
 
@@ -113,9 +119,10 @@ export function AdminProductForm() {
     setFormError(null);
     const body = {
       title: form.title,
+      productType: form.productType,
       platform: form.platform,
-      generation: form.platform === 'playstation' ? form.generation : null,
-      genreName: form.genreName || null,
+      generation: form.platform === 'playstation' ? form.generation || null : null,
+      genreName: form.productType === 'game' ? form.genreName || null : null,
       condition: form.condition,
       priceKopecks,
       purchasePriceKopecks,
@@ -154,25 +161,30 @@ export function AdminProductForm() {
       <h1 className="page-title">{isNew ? 'Новый товар' : 'Редактирование'}</h1>
       {isDemo && <div className="notice notice-warning">Это тестовый товар. Замените данные реальными или удалите его.</div>}
 
+      <ProductTypeSelect value={form.productType} onChange={v => {
+        if (v) setForm({ ...form, productType: v, ...(isPlayStationService(v) && { platform: 'playstation', generation: '', condition: 'new' }) });
+      }} />
       <label className="field">
         <span className="label">Название *</span>
-        <input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} maxLength={150} />
+        <input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} maxLength={150}
+          placeholder={form.productType === 'console' ? 'Например, PS3 Super Slim 500 ГБ' : undefined} />
         {errors.title && <span className="field-error">{errors.title}</span>}
       </label>
 
       <div className="row">
         <label className="field">
           <span className="label">Платформа *</span>
-          <select className="input" value={form.platform} onChange={(e) => set('platform', e.target.value as Platform)}>
+          <select className="input" value={form.platform} disabled={isPlayStationService(form.productType)} onChange={(e) => set('platform', e.target.value as Platform)}>
             <option value="playstation">PlayStation</option>
-            <option value="switch">Nintendo Switch</option>
+            <option value="switch">Nintendo Switch 2</option>
           </select>
         </label>
         {form.platform === 'playstation' && (
           <label className="field">
-            <span className="label">Поколение *</span>
+            <span className="label">Поколение{['game', 'console'].includes(form.productType) ? ' *' : ''}</span>
             <select className="input" value={form.generation} onChange={(e) => set('generation', e.target.value as Generation)}>
               <option value="">—</option>
+              <option value="PS3">PS3</option>
               <option value="PS4">PS4</option>
               <option value="PS5">PS5</option>
             </select>
@@ -182,7 +194,7 @@ export function AdminProductForm() {
       </div>
 
       <div className="row">
-        <label className="field">
+        {form.productType === 'game' && <label className="field">
           <span className="label">Жанр</span>
           <input className="input" list="genres" value={form.genreName} onChange={(e) => set('genreName', e.target.value)} maxLength={50} placeholder="Например, Гонки" />
           <datalist id="genres">
@@ -190,14 +202,14 @@ export function AdminProductForm() {
               <option key={g.id} value={g.name} />
             ))}
           </datalist>
-        </label>
-        <label className="field">
+        </label>}
+        {!isPlayStationService(form.productType) && <label className="field">
           <span className="label">Состояние *</span>
           <select className="input" value={form.condition} onChange={(e) => set('condition', e.target.value as Condition)}>
             <option value="new">Новый</option>
             <option value="used">Б/у</option>
           </select>
-        </label>
+        </label>}
       </div>
 
       <div className="row">
@@ -230,7 +242,7 @@ export function AdminProductForm() {
       <label className="field">
         <span className="label">Слова для поиска</span>
         <input className="input" value={form.keywords} onChange={(e) => set('keywords', e.target.value)} maxLength={300} placeholder="гта, колда, русское название" />
-        <span className="muted small">Сокращения и сленг, по которым покупатели ищут игру. В каталоге не показываются.</span>
+        <span className="muted small">Сокращения и сленг, по которым покупатели ищут товар. В каталоге не показываются.</span>
       </label>
 
       <div className="field">

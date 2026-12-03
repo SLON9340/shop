@@ -250,3 +250,45 @@ describe('поступление по фотографиям дисков', () =
     expect((await upload(app, [png], admin, 'stack')).json().result.duplicate).toBe(true);
   });
 });
+
+it('смешанная стопка: получает пять позиций, определяет Switch по значку и восстанавливает PS-издания по кодам', async () => {
+  const { app, db } = await setup(env);
+  const bytes = await fs.readFile(new URL('./fixtures/switch2-spine-badge.png', import.meta.url));
+  const rows: [number, [number, string][]][] = [
+    [10, [[90, 'Metaphor:'], [196, 'ReFantazio'], [560, 'ATLUS']]],
+    [65, [[16, 'P.J.S.'], [210, 'OVERCOOKED!'], [380, 'Tak'], [597, 'PPSA'], [606, '01528']]],
+    [125, [[16, 'PJA'], [211, 'CALLOLLY'], [376, 'ADVANCED'], [474, 'WARFARE'], [592, 'CUSA'], [602, '00851']]],
+    [178, [[16, 'PJS.'], [265, 'WALKING'], [350, 'STREETS'], [400, 'SURVIVAL'], [520, 'PlayStation'], [591, 'PPSA'], [603, '38650']]],
+    [239, [[16, 'PSA'], [210, 'THE'], [259, 'LONG'], [320, 'DARK'], [596, 'CUSA'], [609, '13010']]],
+  ];
+  const lines = rows.map(([y, words]) => ({ words: words.map(([x, text]) => ({
+    text, boundingBox: { vertices: [{ x, y }, { x: x + 24, y: y + 18 }] },
+  })) }));
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ textAnnotation: { width: 640, height: 276, blocks: [{ lines }] } })));
+  const response = await upload(app, [bytes], admin, 'stack');
+  expect(response.statusCode).toBe(201);
+  expect(getReceipt(db, response.json().result.id)?.items.map(i => [i.title, i.platform, i.generation])).toEqual([
+    ['Metaphor: ReFantazio', 'switch', null],
+    ['Overcooked! All You Can Eat', 'playstation', 'PS5'],
+    ['Call of Duty: Advanced Warfare', 'playstation', 'PS4'],
+    ['The Walking Dead: Streets of Survival Deluxe Edition', 'playstation', 'PS5'],
+    ['The Long Dark', 'playstation', 'PS4'],
+  ]);
+});
+
+it('использует название подтверждённого товара при следующем импорте того же кода', async () => {
+  const { app, db } = await setup(env);
+  const words = (title: string) => [title, 'CUSA98765'].map((text, i) => ({
+    text, boundingBox: { vertices: [{ x: 100 + i * 400, y: 10 }, { x: 180 + i * 400, y: 50 }] },
+  }));
+  let title = 'Road Raccr';
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ textAnnotation: { blocks: [{ lines: [{ words: words(title) }] }] } })));
+  const first = await upload(app, [png], admin, 'stack');
+  const id = first.json().result.id;
+  db.prepare('UPDATE supplier_receipt_items SET title = ?, sale_price_kopecks = 20000, unit_cost_kopecks = 10000 WHERE receipt_id = ?')
+    .run('Road Racer', id);
+  expect((await app.inject({ method: 'POST', url: '/api/admin/receipts/' + id + '/apply', headers: admin })).statusCode).toBe(200);
+  title = 'Roacl Racer';
+  const next = await upload(app, [second], admin, 'stack');
+  expect(getReceipt(db, next.json().result.id)?.items[0]).toMatchObject({ title: 'Road Racer', action: 'add_stock', sourceTitle: 'Roacl Racer' });
+});

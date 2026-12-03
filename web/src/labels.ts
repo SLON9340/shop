@@ -22,9 +22,9 @@ export const STATUS_HINT: Record<OrderStatus, string> = {
 export const CONDITION_LABEL: Record<Condition, string> = { new: 'Новый', used: 'Б/у' };
 
 export function platformLabel(p: Pick<Product, 'platform' | 'generation'>): string {
-  return p.platform === 'switch' ? 'Nintendo Switch' : `PlayStation${p.generation ? ` · ${p.generation}` : ''}`;
+  return p.platform === 'switch' ? 'Nintendo Switch 2' : `PlayStation${p.generation ? ` · ${p.generation}` : ''}`;
 }
 
 export function shortPlatform(p: Pick<Product, 'platform' | 'generation'>): string {
-  return p.platform === 'switch' ? 'Switch' : (p.generation ?? 'PS');
+  return p.platform === 'switch' ? 'Switch 2' : (p.generation ?? 'PS');
 }

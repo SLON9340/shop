@@ -90,6 +90,7 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
       lowStockThreshold: config.lowStockThreshold,
       products: listAdminProducts(db, {
         q: q.q || undefined,
+        platform: q.platform, generation: q.generation, productType: q.productType,
         lowStockMax: q.lowStock ? config.lowStockThreshold : undefined,
       }),
     };

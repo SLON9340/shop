@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { Cover } from '../components/Cover';
@@ -6,6 +6,8 @@ import { Empty, ErrorBox, Loading } from '../components/States';
 import { formatRub, kopecksToInput, markupLabel, parseRubToKopecks } from '../format';
 import { platformLabel } from '../labels';
 import type { AdminProduct } from '../types';
+
+import { ProductTypeSelect } from '../components/ProductTypeSelect';
 
 interface Summary {
   lowStock: AdminProduct[];
@@ -17,19 +19,28 @@ export function AdminProducts() {
   const [data, setData] = useState<{ products: AdminProduct[]; lowStockThreshold: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [productType, setProductType] = useState('');
+  const [system, setSystem] = useState('');
   const [lowOnly, setLowOnly] = useState(false);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const latest = useRef(0);
 
   const load = useCallback(() => {
+    const request = ++latest.current;
     setError(null);
-    api<{ products: AdminProduct[]; lowStockThreshold: number }>('/api/admin/products', { query: { q, lowStock: lowOnly ? 'true' : '' } })
-      .then(setData)
-      .catch((e: Error) => setError(e.message));
-  }, [q, lowOnly]);
+    const query = {
+      q, productType, lowStock: lowOnly ? 'true' : '',
+      platform: system.startsWith('PS') ? 'playstation' : system,
+      generation: system.startsWith('PS') ? system : '',
+    };
+    api<{ products: AdminProduct[]; lowStockThreshold: number }>('/api/admin/products', { query })
+      .then(result => { if (request === latest.current) setData(result); })
+      .catch((e: Error) => { if (request === latest.current) setError(e.message); });
+  }, [q, lowOnly, productType, system]);
 
   useEffect(() => {
     const t = setTimeout(load, 250);
-    return () => clearTimeout(t);
+    return () => { clearTimeout(t); latest.current++; };
   }, [load]);
 
   const loadSummary = useCallback(() => {
@@ -72,6 +83,16 @@ export function AdminProducts() {
         </Link>
       </div>
       <p className="muted small">Закупочные цены видят только администраторы — покупателям они не показываются.</p>
+      <div className="row">
+        <label className="field"><span className="label">Платформа</span>
+          <select className="input" value={system} onChange={e => setSystem(e.target.value)}>
+            <option value="">Все платформы</option><option value="playstation">PlayStation</option>
+            {['PS3', 'PS4', 'PS5'].map(g => <option key={g}>{g}</option>)}
+            <option value="switch">Nintendo Switch 2</option>
+          </select>
+        </label>
+        <ProductTypeSelect value={productType} onChange={setProductType} all />
+      </div>
       <label className="check">
         <input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} />
         Только с низким остатком

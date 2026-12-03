@@ -9,6 +9,7 @@ import { Stepper } from '../components/Stepper';
 import { Empty, ErrorBox, Loading } from '../components/States';
 import { formatRub } from '../format';
 import { CONDITION_LABEL, platformLabel } from '../labels';
+import { isPlayStationService, productLabels } from '../productTypes';
 import { useShop } from '../shop';
 import { haptic, openSellerChat } from '../telegram';
 import type { Product } from '../types';
@@ -49,7 +50,7 @@ export function ProductPage() {
         <div className="badges">
           {product.isNew && <span className="badge badge-new">✨ Новое поступление</span>}
           <span className={`badge badge-${product.platform}`}>{platformLabel(product)}</span>
-          <span className="badge">{CONDITION_LABEL[product.condition]}</span>
+          {!isPlayStationService(product.productType) && <span className="badge">{CONDITION_LABEL[product.condition]}</span>}
           {product.isDemo && <span className="badge badge-demo">Тестовый товар</span>}
         </div>
         <h1 className="product-page-title">{product.title}</h1>
@@ -59,12 +60,11 @@ export function ProductPage() {
         <dl className="specs">
           <dt>Платформа</dt>
           <dd>{platformLabel(product)}</dd>
-          <dt>Жанр</dt>
-          <dd>{product.genre?.name ?? '—'}</dd>
-          <dt>Состояние</dt>
-          <dd>{CONDITION_LABEL[product.condition]}</dd>
-          <dt>Формат</dt>
-          <dd>{product.platform === 'switch' ? 'Картридж' : 'Диск'}</dd>
+          <dt>Категория</dt>
+          <dd>{productLabels[product.productType]}</dd>
+          {product.productType === 'game' && <><dt>Жанр</dt><dd>{product.genre?.name ?? '—'}</dd></>}
+          {!isPlayStationService(product.productType) && <><dt>Состояние</dt><dd>{CONDITION_LABEL[product.condition]}</dd></>}
+          {product.productType === 'game' && <><dt>Формат</dt><dd>{product.platform === 'switch' ? 'Картридж' : 'Диск'}</dd></>}
         </dl>
 
         {product.description && <p className="description">{product.description}</p>}

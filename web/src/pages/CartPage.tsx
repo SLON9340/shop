@@ -55,7 +55,7 @@ export function CartPage() {
   if (cart.items.length === 0) {
     return (
       <Empty icon="🛒" title="Корзина пуста">
-        <p className="muted">Добавьте игры из каталога.</p>
+        <p className="muted">Добавьте товары из каталога.</p>
         <Link to="/" className="btn btn-primary">
           Перейти в каталог
         </Link>
