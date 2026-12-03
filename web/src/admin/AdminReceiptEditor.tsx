@@ -40,14 +40,14 @@ function toPlatformKey(i: { platform: string | null; generation: string | null }
   return '';
 }
 
-function toDraft(i: ReceiptItem): Draft {
+function toDraft(i: ReceiptItem, discPhoto?: boolean): Draft {
   return {
     key: nextKey(),
     title: i.title,
     sourceTitle: i.sourceTitle,
     rawText: i.rawText,
     qty: String(i.quantity),
-    cost: kopecksToInput(i.unitCostKopecks),
+    cost: discPhoto && !i.unitCostKopecks ? '' : kopecksToInput(i.unitCostKopecks),
     action: i.action,
     product: i.product,
     suggested: i.suggestedProduct,
@@ -146,7 +146,7 @@ export function AdminReceiptEditor() {
       .then(({ receipt: r }) => {
         setReceipt(r);
         setHeader({ supplierName: r.supplierName, documentNumber: r.documentNumber, documentDate: r.documentDate, note: r.note });
-        setItems(r.items.map(toDraft));
+        setItems(r.items.map(i => toDraft(i, r.discPhoto)));
         setDirty(false);
       })
       .catch((e: Error) => setLoadError(e.message));
@@ -199,7 +199,7 @@ export function AdminReceiptEditor() {
         body: { ...header, items: items.map(toPayload) },
       });
       setReceipt(r.receipt);
-      setItems(r.receipt.items.map(toDraft));
+      setItems(r.receipt.items.map(i => toDraft(i, r.receipt.discPhoto)));
       setDirty(false);
       if (!silent) setMessage({ kind: 'success', text: 'Черновик сохранён' });
       return true;
@@ -234,7 +234,7 @@ export function AdminReceiptEditor() {
       );
       haptic('success');
       setReceipt(r.receipt);
-      setItems(r.receipt.items.map(toDraft));
+      setItems(r.receipt.items.map(i => toDraft(i, r.receipt.discPhoto)));
       setMessage({
         kind: 'success',
         text:

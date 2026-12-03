@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -194,7 +195,8 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
       if (total > MAX_BATCH_BYTES) throw new HttpError(413, 'BATCH_LIMIT', 'Общий размер файлов превышает 30 МБ.');
       files.push({ bytes, filename: file.filename || null });
     }
-    const created = await importReceipt(db, config.receiptsDir, files, config, { source: 'upload', actor });
+    const { mode } = z.object({ mode: z.enum(['invoice', 'cover', 'stack']).optional() }).parse(req.query);
+    const created = await importReceipt(db, config.receiptsDir, files, config, { source: 'upload', actor, mode });
     reply.code(created.duplicate ? 200 : 201);
     return { result: created };
   });

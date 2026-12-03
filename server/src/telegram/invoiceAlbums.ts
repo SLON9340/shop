@@ -23,9 +23,10 @@ export function addAlbumPage(db: DB, owner: AlbumOwner, album: string, messageId
 interface ReplyTarget { media_group_id?: string; text?: string }
 export function albumAnswer(text: string, replyTo?: ReplyTarget) {
   const match = /^\/album(?:@\w+)?\s+(\d{1,2})$/i.exec(text);
-  if (match) return { count: Number(match[1]), group: replyTo?.media_group_id, promptId: null };
+  if (match) return { mode: 'invoice' as const, count: Number(match[1]), group: replyTo?.media_group_id, promptId: null };
   const prompt = /^Альбом №(\d+)\./.exec(replyTo?.text ?? '');
-  if (prompt && /^\d{1,2}$/.test(text)) return { count: Number(text), promptId: Number(prompt[1]), group: undefined };
+  const response = /^(?:(диск|стопка)\s+)?(\d{1,2})$/i.exec(text.trim().toLowerCase());
+  if (prompt && response) return { mode: response[1] === 'диск' ? 'cover' as const : response[1] === 'стопка' ? 'stack' as const : 'invoice' as const, count: Number(response[2]), promptId: Number(prompt[1]), group: undefined };
   return null;
 }
 

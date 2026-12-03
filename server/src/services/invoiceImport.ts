@@ -1,7 +1,8 @@
 import { PDFDocument } from 'pdf-lib';
 import { HttpError } from '../errors.js';
 import { extractPdfLines, MAX_PDF_PAGES, parseInvoice, type PdfLine } from './invoicePdf.js';
-import { recognizePage, requireVision, type VisionConfig, type VisionFormat } from './visionOcr.js';
+import { appendDiscPhoto, type PhotoMode } from './discPhotos.js';
+import { recognizeDiscLines, recognizePage, requireVision, type VisionConfig, type VisionFormat } from './visionOcr.js';
 
 export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 export const MAX_RECEIPT_FILES = 10;
@@ -71,15 +72,18 @@ async function parsePdf(bytes: Buffer, config: VisionConfig) {
   return parsed;
 }
 
-export async function readInvoice(files: InvoiceFile[], config: VisionConfig) {
+export async function readInvoice(files: InvoiceFile[], config: VisionConfig, mode: PhotoMode = 'invoice') {
   const first = files[0]!;
   if (fileFormat(first.bytes) === 'PDF') {
+    if (mode !== 'invoice') throw new HttpError(415, 'DISC_FORMAT', 'Выберите фото дисков в JPEG или PNG.');
     return { parsed: await parsePdf(first.bytes, config), pdf: first.bytes, filename: first.filename };
   }
 
   requireVision(config);
   const doc = await PDFDocument.create();
   const pages: PdfLine[][] = [];
+  const discs = parseInvoice([]);
+  discs.warnings = ['Сверьте названия, платформу, состояние и количество дисков. Введите закупочную цену для каждой позиции.'];
   for (const [i, file] of files.entries()) {
     const format = fileFormat(file.bytes);
     const bytes = new Uint8Array(file.bytes);
@@ -95,7 +99,9 @@ export async function readInvoice(files: InvoiceFile[], config: VisionConfig) {
       if (e instanceof HttpError) throw e;
       throw new HttpError(422, 'IMAGE_UNREADABLE', `Стр. ${i + 1}: не удалось прочитать изображение.`);
     }
-    pages.push(await recognizePage(config, bytes, format, i + 1));
+    if (mode === 'invoice') pages.push(await recognizePage(config, bytes, format, i + 1));
+    else appendDiscPhoto(discs, await recognizeDiscLines(config, bytes, format, i + 1, mode === 'stack'), mode, i + 1);
   }
+  if (mode !== 'invoice') return { parsed: discs, pdf: await doc.save(), filename: 'Фото дисков.pdf' };
   return { parsed: finish(pages, pages.map((_, i) => i + 1)), pdf: await doc.save(), filename: 'Накладная.pdf' };
 }

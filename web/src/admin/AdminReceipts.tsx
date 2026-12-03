@@ -31,6 +31,8 @@ export function AdminReceipts() {
     load();
   }, [load]);
 
+  const [mode, setMode] = useState<'invoice' | 'cover' | 'stack'>('invoice');
+
   async function upload(files: File[]) {
     setNotice(null);
     if (files.some(file => file.size > 10 * 1024 * 1024)) {
@@ -45,9 +47,9 @@ export function AdminReceipts() {
     try {
       const fd = new FormData();
       for (const file of files) fd.append('file', file);
-      const { result } = await api<{ result: UploadResult }>('/api/admin/receipts/upload', { form: fd, method: 'POST' });
+      const { result } = await api<{ result: UploadResult }>(`/api/admin/receipts/upload?mode=${mode}`, { form: fd, method: 'POST' });
       if (result.duplicate && result.status === 'applied') {
-        setNotice(`Эта накладная уже проведена (поступление №${result.id}). Повторно остатки не добавляются.`);
+        setNotice(`Этот комплект уже проведён (поступление №${result.id}). Повторно остатки не добавляются.`);
         load();
         return;
       }
@@ -74,15 +76,24 @@ export function AdminReceipts() {
     <>
       <div className="card stack">
         <h1 className="page-title">Поступление товара</h1>
-        <p className="muted small">
+        <label>Что загружаем
+          <select className="input" disabled={busy !== null} value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
+            <option value="invoice">Накладная</option>
+            <option value="cover">Обложки дисков</option>
+            <option value="stack">Стопка дисков</option>
+          </select>
+        </label>
+        <p className="muted small">{mode === 'invoice' ? <>
           Выберите один PDF или фотографии страниц одной накладной в порядке чтения (JPEG, PNG).
           Их также можно отправить боту в личные сообщения. Проверьте черновик и нажмите «Провести», чтобы обновить остатки.
-        </p>
+        </> : mode === 'cover'
+          ? 'Снимите каждую обложку крупно, по одной игре на фото. Для Telegram добавьте к фото подпись «диск».'
+          : 'Снимите только корешки, по одному в каждой горизонтальной строке. Для Telegram подпишите фото «стопка». Почерк логотипов и мелкие надписи могут потребовать правки.'}</p>
         <label className={`btn btn-primary btn-block file-btn ${busy ? 'is-disabled' : ''}`}>
-          {busy === 'upload' ? 'Распознаём накладную…' : 'Загрузить PDF или фотографии'}
+          {busy === 'upload' ? 'Распознаём…' : mode === 'invoice' ? 'Загрузить PDF или фотографии' : 'Загрузить фото дисков'}
           <input
             type="file"
-            accept="application/pdf,.pdf,image/jpeg,image/png"
+            accept={mode === 'invoice' ? 'application/pdf,.pdf,image/jpeg,image/png' : 'image/jpeg,image/png'}
             multiple
             hidden
             disabled={busy !== null}

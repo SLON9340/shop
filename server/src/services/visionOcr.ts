@@ -55,22 +55,41 @@ function invoiceLines(data: z.infer<typeof annotation>): PdfLine[] {
   return [...lines, ...metadata];
 }
 
-export async function recognizePage(config: VisionConfig, bytes: Uint8Array, format: VisionFormat, page: number): Promise<PdfLine[]> {
+async function recognize(config: VisionConfig, bytes: Uint8Array, format: VisionFormat, page: number, model: string) {
   requireVision(config);
   try {
     const res = await fetch('https://ai.api.cloud.yandex.net/ocr/v1/recognizeText', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Api-Key ' + config.visionApiKey, 'x-folder-id': config.visionFolderId! },
-      body: JSON.stringify({ mimeType: format === 'PDF' ? 'application/pdf' : format, languageCodes: ['ru', 'en'], model: 'table', content: Buffer.from(bytes).toString('base64') }),
+      body: JSON.stringify({ mimeType: format === 'PDF' ? 'application/pdf' : format, languageCodes: ['ru', 'en'], model, content: Buffer.from(bytes).toString('base64') }),
       signal: AbortSignal.timeout(45_000),
     });
     if (res.status === 401 || res.status === 403) throw new HttpError(502, 'OCR_AUTH', 'Yandex Vision отклонил доступ. Проверьте API-ключ, каталог и роль сервисного аккаунта.');
     if (res.status === 429) throw new HttpError(503, 'OCR_RATE_LIMIT', 'Достигнут лимит запросов Yandex Vision. Повторите загрузку позже.');
     if (!res.ok) throw new Error('Vision HTTP error');
-    return invoiceLines(responseSchema.parse(await res.json())).map(line => ({ ...line, ocrPage: page }));
+    return responseSchema.parse(await res.json());
   } catch (e) {
     if (e instanceof HttpError) throw e;
     // Не включаем ответ провайдера, тело запроса и заголовки в ошибки приложения.
     throw new HttpError(502, 'OCR_FAILED', `Не удалось распознать страницу ${page} через Yandex Vision OCR. Проверьте настройки и повторите загрузку.`);
   }
+}
+
+export async function recognizePage(config: VisionConfig, bytes: Uint8Array, format: VisionFormat, page: number): Promise<PdfLine[]> {
+  const data = await recognize(config, bytes, format, page, 'table');
+  return invoiceLines(data).map(line => ({ ...line, ocrPage: page }));
+}
+
+export async function recognizeDiscLines(config: VisionConfig, bytes: Uint8Array, format: VisionFormat, page: number, stack: boolean) {
+  const data = await recognize(config, bytes, format, page, 'page');
+  if (stack) return invoiceLines({ ...data, tables: [] }).map(line => ({
+    text: line.cells.map(c => c.text).join(' '), height: line.h,
+  }));
+  return data.blocks.flatMap(block => block.lines.filter(line => line.words.length).map(line => {
+    const heights = line.words.map(w => {
+      const ys = w.boundingBox.vertices.map(v => v.y);
+      return Math.max(...ys) - Math.min(...ys);
+    }).sort((a, b) => a - b);
+    return { text: line.words.map(w => w.text).join(' '), height: heights[Math.floor(heights.length / 2)]! };
+  }));
 }

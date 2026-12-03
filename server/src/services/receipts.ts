@@ -39,6 +39,7 @@ export interface ReceiptHeaderInput {
 }
 
 interface ReceiptRow {
+  file_sha256: string | null;
   id: number;
   status: 'draft' | 'applied';
   source: 'upload' | 'telegram' | 'manual';
@@ -260,17 +261,18 @@ export async function importReceipt(
   receiptsDir: string,
   files: InvoiceFile[],
   config: VisionConfig,
-  opts: { source: 'upload' | 'telegram'; actor: string },
+  opts: { source: 'upload' | 'telegram'; actor: string; mode?: import('./discPhotos.js').PhotoMode },
 ): Promise<CreatedReceipt> {
   checkBatch(files);
   const hashes = files.map(f => crypto.createHash('sha256').update(f.bytes).digest('hex'));
   // Для одного файла сохраняем прежний ключ дубликата, включая ранее загруженные PDF.
-  const sha = hashes.length === 1 ? hashes[0]! : crypto.createHash('sha256').update(hashes.join(':')).digest('hex');
+  const invoiceHash = hashes.length === 1 ? hashes[0]! : crypto.createHash('sha256').update(hashes.join(':')).digest('hex');
+  const sha = opts.mode && opts.mode !== 'invoice' ? opts.mode + ':' + invoiceHash : invoiceHash;
   const lookup = () => db.prepare('SELECT id FROM supplier_receipts WHERE file_sha256 = ? ORDER BY id LIMIT 1').get(sha) as { id: number } | undefined;
   const existing = lookup();
   if (existing) return summarize(db, existing.id, true);
 
-  const { parsed, pdf, filename } = await readInvoice(files, config);
+  const { parsed, pdf, filename } = await readInvoice(files, config, opts.mode);
   await fs.mkdir(receiptsDir, { recursive: true });
   const fileName = `${crypto.randomUUID()}.pdf`;
   const filePath = path.join(receiptsDir, fileName);
@@ -378,6 +380,10 @@ function toReceiptHeader(r: ReceiptRow) {
   };
 }
 
+function isDiscPhoto(r: ReceiptRow) {
+  return /^(cover|stack):/.test(r.file_sha256 ?? '');
+}
+
 export function getReceipt(db: DB, id: number) {
   const r = db.prepare('SELECT * FROM supplier_receipts WHERE id = ?').get(id) as ReceiptRow | undefined;
   if (!r) return null;
@@ -386,6 +392,7 @@ export function getReceipt(db: DB, id: number) {
     .all(id) as ItemRow[];
   return {
     ...toReceiptHeader(r),
+    discPhoto: isDiscPhoto(r),
     items: items.map((i) => ({
       id: i.id,
       position: i.position,
@@ -485,8 +492,10 @@ export function applyReceipt(db: DB, id: number, actor: string): ApplyResult {
       .all(id) as ItemRow[];
     const active = items.filter((i) => i.action !== 'skip');
 
+    const discReceipt = isDiscPhoto(receipt);
     const errors: { position: number; message: string }[] = [];
     for (const i of active) {
+      if (discReceipt && i.unit_cost_kopecks <= 0) errors.push({ position: i.position, message: 'Введите закупочную цену диска' });
       if (i.action === 'add_stock') {
         if (!i.product_id || !productBrief(db, i.product_id)) errors.push({ position: i.position, message: 'Выберите товар для пополнения' });
       } else {

@@ -135,6 +135,7 @@ export interface ReceiptHeader {
 }
 
 export interface Receipt extends ReceiptHeader {
+  discPhoto?: boolean;
   items: ReceiptItem[];
 }
 

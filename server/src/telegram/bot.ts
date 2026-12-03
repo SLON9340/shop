@@ -22,6 +22,7 @@ interface TgMessage {
   from?: TgUser;
   chat: { id: number; type: string };
   text?: string;
+  caption?: string;
   document?: { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
   photo?: { file_id: string; width: number; height: number; file_size?: number }[];
   media_group_id?: string;
@@ -99,6 +100,8 @@ export async function handleUpdate(ctx: AppContext, api: TelegramApi, update: Tg
         return;
       }
       const owner = { chatId: msg.chat.id, adminId: msg.from.id };
+      const label = (msg.caption ?? '').trim().toLowerCase();
+      const mode = answer?.mode ?? (label === 'диск' ? 'cover' : label === 'стопка' ? 'stack' : 'invoice');
       let attachments: TelegramAttachment[];
       if (answer) {
         requireVision(config);
@@ -112,7 +115,7 @@ export async function handleUpdate(ctx: AppContext, api: TelegramApi, update: Tg
         if (photo || msg.media_group_id) requireVision(config);
         if (msg.media_group_id) {
           if (addAlbumPage(db, owner, msg.media_group_id, msg.message_id, attachment)) {
-            await reply(`Альбом №${msg.message_id}. Сколько в нём страниц накладной? Ответьте числом. По нему я проверю комплект и создам один черновик.`, { reply_markup: { force_reply: true } });
+            await reply(`Альбом №${msg.message_id}. Сколько в нём фото? Для накладной ответьте числом, для дисков — «диск 2» или «стопка 2», указав своё число. По нему я проверю комплект и создам один черновик.`, { reply_markup: { force_reply: true } });
           }
           return;
         }
@@ -128,7 +131,7 @@ export async function handleUpdate(ctx: AppContext, api: TelegramApi, update: Tg
         if (total > MAX_BATCH_BYTES) throw new HttpError(413, 'BATCH_LIMIT', 'Общий размер файлов превышает 30 МБ.');
         files.push({ bytes, filename: attachment.filename });
       }
-      const created = await importReceipt(db, config.receiptsDir, files, config, { source: 'telegram', actor: `admin:tg:${msg.from.id}` });
+      const created = await importReceipt(db, config.receiptsDir, files, config, { source: 'telegram', mode, actor: `admin:tg:${msg.from.id}` });
       await reply(
         receiptReplyText(created, config.shopName),
         keyboard(webAppButton(config, created.status === 'applied' ? 'Посмотреть поступление' : 'Проверить и провести', `/admin/receipts/${created.id}`)),
@@ -145,7 +148,7 @@ export async function handleUpdate(ctx: AppContext, api: TelegramApi, update: Tg
 
     if (isAdmin) {
       await reply(
-        'Пришлите PDF, фотографию накладной или альбом страниц. Я распознаю позиции и подготовлю черновик.\n' +
+        'Пришлите накладную или фото дисков. Для обложки подпишите фото «диск», для корешков — «стопка». Я распознаю позиции и подготовлю черновик.\n' +
           'Резервная копия базы приходит сюда каждую ночь; сделать её сейчас — команда /backup.',
         keyboard(shopButton, receiptsButton),
       );

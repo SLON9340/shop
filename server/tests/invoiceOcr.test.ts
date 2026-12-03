@@ -19,11 +19,11 @@ function table(rows: string[][]) {
   return Response.json({ result: { textAnnotation: { tables: [{ cells: cells.reverse() }] } } });
 }
 
-async function upload(app: Awaited<ReturnType<typeof makeApp>>['app'], files: Buffer[], headers = admin) {
+async function upload(app: Awaited<ReturnType<typeof makeApp>>['app'], files: Buffer[], headers = admin, mode = 'invoice') {
   const form = new FormData();
   files.forEach((f, i) => form.append('file', new Blob([new Uint8Array(f)]), 'page-' + i));
   const body = new Response(form);
-  return app.inject({ method: 'POST', url: '/api/admin/receipts/upload', headers: { ...headers, 'content-type': body.headers.get('content-type')! }, payload: Buffer.from(await body.arrayBuffer()) });
+  return app.inject({ method: 'POST', url: '/api/admin/receipts/upload?mode=' + mode, headers: { ...headers, 'content-type': body.headers.get('content-type')! }, payload: Buffer.from(await body.arrayBuffer()) });
 }
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -223,5 +223,30 @@ describe('импорт OCR в поступления', () => {
     expect(db.prepare('SELECT id FROM supplier_receipts').all()).toHaveLength(1);
     await send(18, photo('first'));
     expect(getReceipt(db, 2)?.items).toHaveLength(1);
+  });
+});
+
+describe('поступление по фотографиям дисков', () => {
+  it('обложка и стопка обрабатываются отдельно, для проведения требуется закупочная цена', async () => {
+    const { app, db, product } = await setup(env);
+    const game = product('Sackboy', 4);
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      expect(JSON.parse(String(init.body)).model).toBe('page');
+      const labels = [['PS5', 'Sackboy'], ['PS5', 'Other Game']];
+      const lines = labels.map((row, i) => ({ words: row.map((text, j) => ({
+        text, boundingBox: { vertices: [{ x: j * 100, y: i * 60 }, { x: j * 100 + 50, y: i * 60 + (i ? 6 : 30) }] },
+      })) }));
+      return Response.json({ result: { textAnnotation: { blocks: [{ lines }] } } });
+    }));
+    const cover = await upload(app, [png], admin, 'cover');
+    expect(cover.statusCode).toBe(201);
+    const id = cover.json().result.id;
+    expect(getReceipt(db, id)?.items).toMatchObject([{ title: 'Sackboy', quantity: 1, generation: 'PS5', unitCostKopecks: 0, productId: game.id }]);
+    expect((await app.inject({ method: 'POST', url: '/api/admin/receipts/' + id + '/apply', headers: admin })).statusCode).toBe(400);
+    expect(stockOf(db, game.id)).toBe(4);
+    const stack = await upload(app, [png], admin, 'stack');
+    expect(stack.statusCode).toBe(201);
+    expect(getReceipt(db, stack.json().result.id)?.items.map(i => i.title)).toEqual(['Sackboy', 'Other Game']);
+    expect((await upload(app, [png], admin, 'stack')).json().result.duplicate).toBe(true);
   });
 });
