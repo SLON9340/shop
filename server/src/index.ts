@@ -2,6 +2,7 @@ import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { migrate, openDatabase } from './db.js';
 import { seedDemoIfEmpty } from './seed.js';
+import { startBackupScheduler } from './services/backup.js';
 import { registerWebhook } from './telegram/bot.js';
 import { createTelegramApi } from './telegram/botApi.js';
 
@@ -17,7 +18,11 @@ if (config.adminTelegramIds.size === 0 && !config.adminPassword) {
   app.log.warn('Не заданы ни ADMIN_TELEGRAM_IDS, ни ADMIN_PASSWORD — панель администратора недоступна');
 }
 
+const telegram = config.botToken ? createTelegramApi(config.botToken) : null;
+const stopBackups = startBackupScheduler(db, config, telegram, app.log);
+
 const shutdown = async () => {
+  stopBackups();
   await app.close();
   db.close();
   process.exit(0);
@@ -26,4 +31,4 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 await app.listen({ port: config.port, host: config.host });
-if (config.botToken) void registerWebhook(config, createTelegramApi(config.botToken), app.log);
+if (telegram) void registerWebhook(config, telegram, app.log);

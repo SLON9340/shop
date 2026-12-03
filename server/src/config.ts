@@ -31,6 +31,15 @@ export interface AppConfig {
   /** Разрешить заказы без Telegram (из обычного браузера). */
   allowAnonymousOrders: boolean;
   lowStockThreshold: number;
+  /** Сколько дней товар показывается с бейджем «Новое поступление». */
+  newArrivalDays: number;
+
+  /** Ежедневная резервная копия базы: включена ли, в котором часу (по Москве), кому отправлять, сколько хранить. */
+  backupEnabled: boolean;
+  backupHourMsk: number;
+  backupChatIds: number[];
+  backupsDir: string;
+  backupKeep: number;
 
   shopName: string;
   shopDescription: string;
@@ -94,6 +103,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error('SELLER_TELEGRAM_USERNAME должен быть корректным username Telegram');
   }
 
+  const backupHourMsk = int(env, 'BACKUP_HOUR_MSK', 4);
+  if (backupHourMsk < 0 || backupHourMsk > 23) throw new Error('BACKUP_HOUR_MSK — час от 0 до 23');
+  const backupChatIds = (str(env, 'BACKUP_CHAT_IDS') ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => {
+      const n = Number(s);
+      if (!Number.isSafeInteger(n)) throw new Error(`Некорректный ID в BACKUP_CHAT_IDS: ${s}`);
+      return n;
+    });
+
   const uploadDir = path.resolve(str(env, 'UPLOAD_DIR') ?? './data/uploads');
   const webDist = str(env, 'WEB_DIST_DIR') ?? path.resolve(process.cwd(), '../web/dist');
 
@@ -114,6 +135,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     initDataMaxAgeSec: int(env, 'INIT_DATA_MAX_AGE_SEC', 24 * 60 * 60),
     allowAnonymousOrders: bool(env, 'ALLOW_ANONYMOUS_ORDERS', true),
     lowStockThreshold: int(env, 'LOW_STOCK_THRESHOLD', 2),
+    newArrivalDays: Math.max(1, int(env, 'NEW_ARRIVAL_DAYS', 14)),
+    backupEnabled: bool(env, 'BACKUP_ENABLED', true),
+    backupHourMsk,
+    // По умолчанию копия приходит администраторам в личные сообщения (не в группу: в базе контакты покупателей).
+    backupChatIds: backupChatIds.length ? backupChatIds : adminIds,
+    backupsDir: path.resolve(str(env, 'BACKUPS_DIR') ?? path.join(path.dirname(uploadDir), 'backups')),
+    backupKeep: Math.max(1, int(env, 'BACKUP_KEEP', 14)),
     shopName: str(env, 'SHOP_NAME') ?? DEFAULT_SHOP_NAME,
     shopDescription:
       str(env, 'SHOP_DESCRIPTION') ??

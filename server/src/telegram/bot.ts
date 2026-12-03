@@ -4,6 +4,7 @@ import type { AppContext } from '../app.js';
 import type { AppConfig } from '../config.js';
 import { HttpError } from '../errors.js';
 import { formatRub } from '../money.js';
+import { runBackup } from '../services/backup.js';
 import { createReceiptFromPdf, type CreatedReceipt } from '../services/receipts.js';
 import { webhookSecret, type TelegramApi } from './botApi.js';
 import { escapeHtml } from './notify.js';
@@ -126,6 +127,13 @@ export async function handleUpdate(ctx: AppContext, api: TelegramApi, update: Tg
       return;
     }
 
+    if (isAdmin && /^\/backup(@\w+)?\b/.test(msg.text ?? '')) {
+      await reply('Делаю резервную копию базы…');
+      const r = await runBackup(db, config, api, log, [msg.chat.id]);
+      if (r.sent === 0) await reply('Не получилось отправить файл копии. Копия сохранена на сервере.');
+      return;
+    }
+
     if (msg.photo && isAdmin) {
       await reply('Фото накладных пока не распознаю. Пришлите PDF-файл или внесите позиции вручную в разделе «Поступления».', keyboard(receiptsButton));
       return;
@@ -133,7 +141,8 @@ export async function handleUpdate(ctx: AppContext, api: TelegramApi, update: Tg
 
     if (isAdmin) {
       await reply(
-        'Чтобы оформить поступление, перешлите сюда накладную поставщика в формате PDF — я распознаю позиции и подготовлю черновик.',
+        'Чтобы оформить поступление, перешлите сюда накладную поставщика в формате PDF — я распознаю позиции и подготовлю черновик.\n' +
+          'Резервная копия базы приходит сюда каждую ночь; сделать её сейчас — команда /backup.',
         keyboard(shopButton, receiptsButton),
       );
     } else {

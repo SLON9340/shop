@@ -517,6 +517,7 @@ export function applyReceipt(db: DB, id: number, actor: string): ApplyResult {
         db.prepare(
           `UPDATE products SET stock = stock + ?, purchase_price_kopecks = ?,
              price_kopecks = COALESCE(?, price_kopecks), image_url = COALESCE(?, image_url),
+             arrived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
            WHERE id = ?`,
         ).run(i.quantity, cost, i.sale_price_kopecks || null, i.image_url, i.product_id);

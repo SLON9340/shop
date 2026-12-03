@@ -4,11 +4,12 @@ import { getTelegramUser, RateLimiter } from '../auth.js';
 import { HttpError } from '../errors.js';
 import { checkCart, createOrder, listOrdersForUser, upsertTelegramUser } from '../services/orders.js';
 import { getProduct, listGenres, listProducts } from '../services/products.js';
+import { notifyCustomer } from '../telegram/customerNotify.js';
 import { formatOrderMessage } from '../telegram/notify.js';
 import { cartCheckSchema, createOrderSchema, idParamSchema, productQuerySchema } from '../validation.js';
 
 export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { db, config, notifier } = ctx;
+  const { db, config, notifier, telegram } = ctx;
   const orderLimiter = new RateLimiter(10, 10 * 60 * 1000);
 
   /** Публичные настройки магазина. Секретов здесь нет. */
@@ -43,13 +44,16 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
         inStock: q.inStock,
         minPriceKopecks: q.minPrice,
         maxPriceKopecks: q.maxPrice,
+        newOnly: q.newOnly,
+        sort: q.sort,
+        newDays: config.newArrivalDays,
       }),
     };
   });
 
   app.get('/api/products/:id', async (req) => {
     const { id } = idParamSchema.parse(req.params);
-    const product = getProduct(db, id);
+    const product = getProduct(db, id, config.newArrivalDays);
     if (!product) throw new HttpError(404, 'NOT_FOUND', 'Товар не найден');
     return { product };
   });
@@ -79,6 +83,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
         deliveryAddress: input.deliveryAddress ?? null,
         comment: input.comment,
         expectedTotalKopecks: input.expectedTotalKopecks,
+        notifyCustomer: input.notifyStatus,
       },
       userId,
     );
@@ -102,6 +107,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
           config.appUrl,
         ),
       );
+      void notifyCustomer(telegram, config, order, 'new', req.log);
     }
     reply.code(created ? 201 : 200);
     return { order: publicOrder(order) };

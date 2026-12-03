@@ -16,6 +16,7 @@ import {
   saveReceipt,
 } from '../services/receipts.js';
 import { MAX_RECEIPT_BYTES } from '../telegram/bot.js';
+import { notifyCustomer } from '../telegram/customerNotify.js';
 import { changeOrderStatus, getOrder, listOrders, STATUS_TRANSITIONS } from '../services/orders.js';
 import {
   createProduct,
@@ -166,6 +167,7 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
     const { id } = idParamSchema.parse(req.params);
     const { status, note } = statusChangeSchema.parse(req.body);
     const order = changeOrderStatus(db, id, status, actor, note);
+    void notifyCustomer(ctx.telegram, config, order, order.status, req.log);
     return { order, allowedTransitions: STATUS_TRANSITIONS[order.status] };
   });
 

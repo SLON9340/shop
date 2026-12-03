@@ -1,6 +1,7 @@
 import type { DB } from '../db.js';
 import { escapeLike, normalizeSearch } from '../db.js';
 import { HttpError } from '../errors.js';
+import { smartSearch } from './search.js';
 
 export type Platform = 'playstation' | 'switch';
 export type Generation = 'PS4' | 'PS5';
@@ -22,6 +23,17 @@ export interface ProductRow {
   is_demo: number;
   updated_at: string;
   purchase_price_kopecks: number | null;
+  arrived_at: string | null;
+  search_keywords: string;
+}
+
+/** Сколько дней товар считается «новым поступлением». */
+export const DEFAULT_NEW_ARRIVAL_DAYS = 14;
+
+export type ProductSort = 'default' | 'price_asc' | 'price_desc' | 'new';
+
+function newCutoff(days: number): string {
+  return new Date(Date.now() - days * 86_400_000).toISOString();
 }
 
 export interface ProductDto {
@@ -37,16 +49,20 @@ export interface ProductDto {
   imageUrl: string | null;
   isActive: boolean;
   isDemo: boolean;
+  /** Недавно поступил (создан или пополнен) и есть в наличии. */
+  isNew: boolean;
   updatedAt: string;
 }
 
 /** Для администраторов: дополнительно закупочная цена. Покупателям не отдаётся никогда. */
 export interface AdminProductDto extends ProductDto {
   purchasePriceKopecks: number | null;
+  searchKeywords: string;
+  arrivedAt: string | null;
 }
 
 /** Публичное представление товара: только явно перечисленные поля, без закупочной цены. */
-export function toProductDto(r: ProductRow): ProductDto {
+export function toProductDto(r: ProductRow, newDays = DEFAULT_NEW_ARRIVAL_DAYS): ProductDto {
   return {
     id: r.id,
     title: r.title,
@@ -60,16 +76,23 @@ export function toProductDto(r: ProductRow): ProductDto {
     imageUrl: r.image_url,
     isActive: r.is_active === 1,
     isDemo: r.is_demo === 1,
+    isNew: r.stock > 0 && r.arrived_at !== null && r.arrived_at >= newCutoff(newDays),
     updatedAt: r.updated_at,
   };
 }
 
-export function toAdminProductDto(r: ProductRow): AdminProductDto {
-  return { ...toProductDto(r), purchasePriceKopecks: r.purchase_price_kopecks };
+export function toAdminProductDto(r: ProductRow, newDays = DEFAULT_NEW_ARRIVAL_DAYS): AdminProductDto {
+  return {
+    ...toProductDto(r, newDays),
+    purchasePriceKopecks: r.purchase_price_kopecks,
+    searchKeywords: r.search_keywords,
+    arrivedAt: r.arrived_at,
+  };
 }
 
 const SELECT = `SELECT p.id, p.title, p.platform, p.generation, p.genre_id, g.name AS genre_name, p.condition,
-  p.price_kopecks, p.stock, p.description, p.image_url, p.is_active, p.is_demo, p.updated_at, p.purchase_price_kopecks
+  p.price_kopecks, p.stock, p.description, p.image_url, p.is_active, p.is_demo, p.updated_at, p.purchase_price_kopecks,
+  p.arrived_at, p.search_keywords
   FROM products p LEFT JOIN genres g ON g.id = p.genre_id`;
 
 export interface ProductFilter {
@@ -82,16 +105,38 @@ export interface ProductFilter {
   maxPriceKopecks?: number;
   includeInactive?: boolean;
   lowStockMax?: number;
+  /** Только поступившие за последние newDays дней. */
+  newOnly?: boolean;
+  newDays?: number;
+  sort?: ProductSort;
+}
+
+const MAX_RESULTS = 500;
+
+const ORDER_BY: Record<ProductSort, string> = {
+  default: 'p.title COLLATE NOCASE',
+  price_asc: 'p.price_kopecks ASC, p.title COLLATE NOCASE',
+  price_desc: 'p.price_kopecks DESC, p.title COLLATE NOCASE',
+  new: 'p.arrived_at IS NULL, p.arrived_at DESC, p.id DESC',
+};
+
+/** Тот же порядок, что ORDER_BY, — для результатов поиска (там сортируем в коде). */
+function compareRows(sort: ProductSort): (a: ProductRow, b: ProductRow) => number {
+  const byTitle = (a: ProductRow, b: ProductRow) => a.title.localeCompare(b.title, 'ru', { sensitivity: 'base' });
+  return (a, b) => {
+    const stock = Number(b.stock > 0) - Number(a.stock > 0);
+    if (stock) return stock;
+    if (sort === 'price_asc') return a.price_kopecks - b.price_kopecks || byTitle(a, b);
+    if (sort === 'price_desc') return b.price_kopecks - a.price_kopecks || byTitle(a, b);
+    if (sort === 'new') return (b.arrived_at ?? '').localeCompare(a.arrived_at ?? '') || b.id - a.id;
+    return byTitle(a, b);
+  };
 }
 
 function queryProducts(db: DB, f: ProductFilter): ProductRow[] {
   const where: string[] = ['p.deleted_at IS NULL'];
   const args: (string | number)[] = [];
   if (!f.includeInactive) where.push('p.is_active = 1');
-  if (f.q) {
-    where.push(`p.title_search LIKE ? ESCAPE '\\'`);
-    args.push(`%${escapeLike(normalizeSearch(f.q))}%`);
-  }
   if (f.platform) {
     where.push('p.platform = ?');
     args.push(f.platform);
@@ -117,18 +162,39 @@ function queryProducts(db: DB, f: ProductFilter): ProductRow[] {
     where.push('p.stock <= ?');
     args.push(f.lowStockMax);
   }
-  const sql = `${SELECT} WHERE ${where.join(' AND ')} ORDER BY (p.stock > 0) DESC, p.title COLLATE NOCASE LIMIT 500`;
-  return db.prepare(sql).all(...args) as ProductRow[];
+  if (f.newOnly) {
+    where.push('p.arrived_at >= ?');
+    args.push(newCutoff(f.newDays ?? DEFAULT_NEW_ARRIVAL_DAYS));
+  }
+  const sort = f.sort ?? 'default';
+  const q = f.q?.trim();
+  if (!q) {
+    const sql = `${SELECT} WHERE ${where.join(' AND ')} ORDER BY (p.stock > 0) DESC, ${ORDER_BY[sort]} LIMIT ${MAX_RESULTS}`;
+    return db.prepare(sql).all(...args) as ProductRow[];
+  }
+  // Поиск: отбор и ранжирование в коде (опечатки, транслит, раскладка). Каталог небольшой — это быстро.
+  const rows = db.prepare(`${SELECT} WHERE ${where.join(' AND ')}`).all(...args) as ProductRow[];
+  const platformWords = (r: ProductRow) => (r.platform === 'switch' ? 'switch nintendo' : `playstation ${r.generation ?? ''}`);
+  const found = smartSearch(rows, q, (r) => [r.title, r.search_keywords, r.genre_name ?? '', platformWords(r)]);
+  const cmp = compareRows(sort);
+  found.sort((a, b) => {
+    if (sort === 'default') {
+      const stock = Number(b.item.stock > 0) - Number(a.item.stock > 0);
+      return stock || b.score - a.score || cmp(a.item, b.item);
+    }
+    return cmp(a.item, b.item) || b.score - a.score;
+  });
+  return found.slice(0, MAX_RESULTS).map((r) => r.item);
 }
 
 /** Каталог для покупателей. */
 export function listProducts(db: DB, f: Omit<ProductFilter, 'includeInactive'>): ProductDto[] {
-  return queryProducts(db, { ...f, includeInactive: false }).map(toProductDto);
+  return queryProducts(db, { ...f, includeInactive: false }).map((r) => toProductDto(r, f.newDays));
 }
 
 /** Список для админки (включая скрытые товары и закупочные цены). */
 export function listAdminProducts(db: DB, f: ProductFilter): AdminProductDto[] {
-  return queryProducts(db, { ...f, includeInactive: true }).map(toAdminProductDto);
+  return queryProducts(db, { ...f, includeInactive: true }).map((r) => toAdminProductDto(r, f.newDays));
 }
 
 function getProductRow(db: DB, id: number, includeInactive: boolean): ProductRow | undefined {
@@ -137,9 +203,9 @@ function getProductRow(db: DB, id: number, includeInactive: boolean): ProductRow
     .get(id) as ProductRow | undefined;
 }
 
-export function getProduct(db: DB, id: number): ProductDto | null {
+export function getProduct(db: DB, id: number, newDays = DEFAULT_NEW_ARRIVAL_DAYS): ProductDto | null {
   const row = getProductRow(db, id, false);
-  return row ? toProductDto(row) : null;
+  return row ? toProductDto(row, newDays) : null;
 }
 
 export function getAdminProduct(db: DB, id: number): AdminProductDto | null {
@@ -178,6 +244,8 @@ export interface ProductInput {
   isDemo?: boolean;
   /** undefined — не менять (при редактировании), null — не указана. */
   purchasePriceKopecks?: number | null;
+  /** undefined — не менять (при редактировании). */
+  searchKeywords?: string;
 }
 
 export function createProduct(db: DB, input: ProductInput): AdminProductDto {
@@ -186,8 +254,8 @@ export function createProduct(db: DB, input: ProductInput): AdminProductDto {
     const info = db
       .prepare(
         `INSERT INTO products (title, title_search, platform, generation, genre_id, condition, price_kopecks, stock,
-           description, image_url, is_active, is_demo, purchase_price_kopecks)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           description, image_url, is_active, is_demo, purchase_price_kopecks, search_keywords, arrived_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
       )
       .run(
         input.title,
@@ -203,6 +271,7 @@ export function createProduct(db: DB, input: ProductInput): AdminProductDto {
         input.isActive ? 1 : 0,
         input.isDemo ? 1 : 0,
         input.purchasePriceKopecks ?? null,
+        input.searchKeywords ?? '',
       );
     return getAdminProduct(db, Number(info.lastInsertRowid))!;
   })();
@@ -216,6 +285,7 @@ export function updateProduct(db: DB, id: number, input: ProductInput): AdminPro
         `UPDATE products SET title = ?, title_search = ?, platform = ?, generation = ?, genre_id = ?, condition = ?,
            price_kopecks = ?, stock = ?, description = ?, image_url = ?, is_active = ?,
            purchase_price_kopecks = CASE WHEN ? THEN ? ELSE purchase_price_kopecks END,
+           search_keywords = COALESCE(?, search_keywords),
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE id = ? AND deleted_at IS NULL`,
       )
@@ -233,6 +303,7 @@ export function updateProduct(db: DB, id: number, input: ProductInput): AdminPro
         input.isActive ? 1 : 0,
         input.purchasePriceKopecks !== undefined ? 1 : 0,
         input.purchasePriceKopecks ?? null,
+        input.searchKeywords ?? null,
         id,
       );
     if (info.changes === 0) throw new HttpError(404, 'NOT_FOUND', 'Товар не найден');

@@ -62,3 +62,20 @@ export function confirmDialog(message: string): Promise<boolean> {
   if (supports('6.2') && tg) return new Promise((resolve) => tg.showConfirm(message, (ok: boolean) => resolve(ok)));
   return Promise.resolve(window.confirm(message));
 }
+
+/**
+ * Разрешение боту писать пользователю (для уведомлений о статусе заказа).
+ * Если уже разрешено или API недоступен — сразу возвращает результат без окна.
+ */
+export function ensureWriteAccess(): Promise<boolean> {
+  if (!inTelegram || !tg) return Promise.resolve(false);
+  if (tg.initDataUnsafe.user?.allows_write_to_pm) return Promise.resolve(true);
+  if (!supports('6.9')) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    try {
+      tg.requestWriteAccess((ok: boolean) => resolve(ok));
+    } catch {
+      resolve(false);
+    }
+  });
+}

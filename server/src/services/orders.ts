@@ -95,6 +95,8 @@ export interface CreateOrderInput {
   comment: string;
   /** Сумма, которую видел покупатель. Если цена изменилась — заказ не создаётся. */
   expectedTotalKopecks?: number;
+  /** Присылать покупателю сообщения бота о статусе заказа. */
+  notifyCustomer?: boolean;
 }
 
 export interface OrderItemDto {
@@ -117,6 +119,7 @@ export interface OrderDto {
   updatedAt: string;
   items: OrderItemDto[];
   telegram: { id: number; username: string | null } | null;
+  notifyCustomer: boolean;
   history?: { fromStatus: OrderStatus | null; toStatus: OrderStatus; changedBy: string; note: string; createdAt: string }[];
 }
 
@@ -178,8 +181,8 @@ export function createOrder(db: DB, input: CreateOrderInput, userId: number | nu
       db
         .prepare(
           `INSERT INTO orders (user_id, client_request_id, customer_name, contact, delivery_method, delivery_address,
-             comment, total_kopecks)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+             comment, total_kopecks, notify_customer)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           userId,
@@ -190,6 +193,7 @@ export function createOrder(db: DB, input: CreateOrderInput, userId: number | nu
           input.deliveryMethod === 'delivery' ? input.deliveryAddress : null,
           input.comment,
           check.totalKopecks,
+          input.notifyCustomer === false ? 0 : 1,
         ).lastInsertRowid,
     );
     const insertItem = db.prepare(
@@ -219,10 +223,11 @@ interface OrderRow {
   updated_at: string;
   telegram_id: number | null;
   username: string | null;
+  notify_customer: number;
 }
 
 const ORDER_SELECT = `SELECT o.id, o.status, o.customer_name, o.contact, o.delivery_method, o.delivery_address, o.comment,
-  o.total_kopecks, o.created_at, o.updated_at, u.telegram_id, u.username
+  o.total_kopecks, o.created_at, o.updated_at, o.notify_customer, u.telegram_id, u.username
   FROM orders o LEFT JOIN users u ON u.id = o.user_id`;
 
 function loadItems(db: DB, orderId: number): OrderItemDto[] {
@@ -254,6 +259,7 @@ function toOrderDto(db: DB, r: OrderRow, withHistory: boolean): OrderDto {
     updatedAt: r.updated_at,
     items: loadItems(db, r.id),
     telegram: r.telegram_id !== null ? { id: r.telegram_id, username: r.username } : null,
+    notifyCustomer: r.notify_customer === 1,
   };
   if (withHistory) {
     dto.history = (

@@ -197,6 +197,7 @@ describe('бот: приём накладных', () => {
       async downloadFile() {
         return file;
       },
+      async sendDocument() {},
     };
     return { api, calls };
   }

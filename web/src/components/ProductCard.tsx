@@ -22,6 +22,7 @@ export function ProductCard({ product }: { product: Product }) {
         <Cover product={product} />
         <div className="product-body">
           <div className="badges">
+            {product.isNew && <span className="badge badge-new">✨ Новое поступление</span>}
             <span className={`badge badge-${product.platform}`}>{platformLabel(product)}</span>
             <span className="badge">{CONDITION_LABEL[product.condition]}</span>
             {product.isDemo && <span className="badge badge-demo">Тестовый товар</span>}

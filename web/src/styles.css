@@ -1201,3 +1201,68 @@ textarea.input {
   cursor: pointer;
   font-size: 15px;
 }
+
+/* ---------- Новые поступления, сортировка ---------- */
+.badge-new {
+  background: color-mix(in srgb, var(--button) 16%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.arrivals {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arrivals-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.arrivals-head .section-title {
+  margin: 0;
+}
+
+.strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  margin: 0 -16px;
+  padding: 0 16px 4px;
+}
+
+.strip::-webkit-scrollbar {
+  display: none;
+}
+
+.strip .product-card {
+  flex: 0 0 min(46%, 190px);
+  scroll-snap-align: start;
+}
+
+.strip .product-desc,
+.strip .badges .badge {
+  display: none;
+}
+
+.result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sort-select {
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font-size: 14px;
+  text-align: right;
+  max-width: 60%;
+  padding: 4px 0;
+  cursor: pointer;
+}

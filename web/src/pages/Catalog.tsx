@@ -8,9 +8,16 @@ import { Empty, ErrorBox, Loading } from '../components/States';
 import { formatRub, parseRubToKopecks, plural } from '../format';
 import { useShop } from '../shop';
 import { inTelegram, openSellerChat } from '../telegram';
-import type { Product } from '../types';
+import type { Product, ProductSort } from '../types';
 
-const FILTER_KEYS = ['q', 'platform', 'generation', 'genreId', 'inStock', 'min', 'max'] as const;
+const FILTER_KEYS = ['q', 'platform', 'generation', 'genreId', 'inStock', 'min', 'max', 'newOnly'] as const;
+
+const SORT_LABEL: Record<ProductSort, string> = {
+  default: 'По названию',
+  price_asc: 'Сначала дешевле',
+  price_desc: 'Сначала дороже',
+  new: 'Сначала новые поступления',
+};
 
 export function Catalog() {
   const { config, me } = useShop();
@@ -30,6 +37,10 @@ export function Catalog() {
   const min = params.get('min') ?? '';
   const max = params.get('max') ?? '';
   const q = params.get('q') ?? '';
+  const newOnly = params.get('newOnly') === '1';
+  const sortParam = params.get('sort') ?? '';
+  const sort: ProductSort = sortParam in SORT_LABEL ? (sortParam as ProductSort) : 'default';
+  const [arrivals, setArrivals] = useState<Product[]>([]);
 
   const setParam = useCallback(
     (key: string, value: string) =>
@@ -70,15 +81,23 @@ export function Catalog() {
         inStock: inStock ? 'true' : '',
         minPrice: minK ?? undefined,
         maxPrice: maxK ?? undefined,
+        newOnly: newOnly ? 'true' : '',
+        sort: sort === 'default' ? '' : sort,
       },
     })
       .then((r) => setProducts(r.products))
       .catch((e: Error) => setError(e.message));
-  }, [q, platform, generation, genreId, inStock, minK, maxK]);
+  }, [q, platform, generation, genreId, inStock, minK, maxK, newOnly, sort]);
 
   useEffect(() => {
     load();
   }, [load]);
+  // Лента «Новые поступления» на главной.
+  useEffect(() => {
+    api<{ products: Product[] }>('/api/products', { query: { newOnly: 'true', inStock: 'true', sort: 'new' } })
+      .then((r) => setArrivals(r.products.slice(0, 12)))
+      .catch(() => setArrivals([]));
+  }, []);
   useEffect(() => {
     api<{ genres: { id: number; name: string }[] }>('/api/genres')
       .then((r) => setGenres(r.genres))
@@ -129,7 +148,7 @@ export function Catalog() {
         <input
           type="search"
           className="input"
-          placeholder="Поиск по названию игры"
+          placeholder="Поиск: название, «гта», «фифа»…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           aria-label="Поиск по названию игры"
@@ -148,6 +167,14 @@ export function Catalog() {
             {label}
           </button>
         ))}
+        <button
+          type="button"
+          className={`chip ${newOnly ? 'chip-active' : ''}`}
+          aria-pressed={newOnly}
+          onClick={() => setParam('newOnly', newOnly ? '' : '1')}
+        >
+          ✨ Новинки
+        </button>
         <button type="button" className={`chip ${showFilters || activeFilters ? 'chip-active' : ''}`} aria-expanded={showFilters} onClick={() => setShowFilters((s) => !s)}>
           Фильтры{activeFilters ? ` · ${activeFilters}` : ''}
         </button>
@@ -204,6 +231,36 @@ export function Catalog() {
         </button>
       )}
 
+      {!anyFilter && arrivals.length > 0 && (
+        <section className="arrivals" aria-label="Новые поступления">
+          <div className="arrivals-head">
+            <h2 className="section-title">✨ Новые поступления</h2>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() =>
+                setParams(
+                  (prev) => {
+                    const next = new URLSearchParams(prev);
+                    next.set('newOnly', '1');
+                    next.set('sort', 'new');
+                    return next;
+                  },
+                  { replace: true },
+                )
+              }
+            >
+              Все →
+            </button>
+          </div>
+          <div className="strip">
+            {arrivals.map((p) => (
+              <ProductCard key={p.id} product={p} />
+            ))}
+          </div>
+        </section>
+      )}
+
       {error ? (
         <ErrorBox message={error} onRetry={load} />
       ) : !products ? (
@@ -214,8 +271,18 @@ export function Catalog() {
         </Empty>
       ) : (
         <>
-          <div className="muted small result-count">
-            {products.length} {plural(products.length, 'игра', 'игры', 'игр')}
+          <div className="result-bar">
+            <span className="muted small">
+              {products.length} {plural(products.length, 'игра', 'игры', 'игр')}
+              {q && sort === 'default' ? ' · по совпадению' : ''}
+            </span>
+            <select className="sort-select" value={sort} onChange={(e) => setParam('sort', e.target.value === 'default' ? '' : e.target.value)} aria-label="Сортировка">
+              {(Object.keys(SORT_LABEL) as ProductSort[]).map((k) => (
+                <option key={k} value={k}>
+                  {k === 'default' && q ? 'По совпадению' : SORT_LABEL[k]}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="grid">
             {products.map((p) => (

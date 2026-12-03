@@ -17,6 +17,8 @@ export interface AppContext {
   config: AppConfig;
   db: DB;
   notifier: Notifier;
+  /** Клиент Bot API; null, если TELEGRAM_BOT_TOKEN не задан. */
+  telegram: TelegramApi | null;
 }
 
 export async function buildApp(opts: {
@@ -33,7 +35,8 @@ export async function buildApp(opts: {
     bodyLimit: 256 * 1024,
   });
   const notifier = opts.notifier ?? createTelegramNotifier(config.botToken, config.ownerChatId, app.log);
-  const ctx: AppContext = { config, db, notifier };
+  const telegram = opts.telegram !== undefined ? opts.telegram : config.botToken ? createTelegramApi(config.botToken) : null;
+  const ctx: AppContext = { config, db, notifier, telegram };
 
   app.addHook('onSend', async (_req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
@@ -75,7 +78,6 @@ export async function buildApp(opts: {
 
   await app.register(async (scope) => publicRoutes(scope, ctx));
   await app.register(async (scope) => adminRoutes(scope, ctx));
-  const telegram = opts.telegram !== undefined ? opts.telegram : config.botToken ? createTelegramApi(config.botToken) : null;
   await app.register(async (scope) => telegramWebhookRoutes(scope, ctx, telegram));
 
   fs.mkdirSync(config.uploadDir, { recursive: true });

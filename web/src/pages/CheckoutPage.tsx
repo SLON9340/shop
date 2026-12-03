@@ -6,7 +6,7 @@ import { BottomAction } from '../components/BottomAction';
 import { Empty, Loading } from '../components/States';
 import { formatRub, uuid } from '../format';
 import { useShop } from '../shop';
-import { haptic, inTelegram, unsafeUser } from '../telegram';
+import { ensureWriteAccess, haptic, inTelegram, unsafeUser } from '../telegram';
 import type { PublicOrder } from '../types';
 import { useCartCheck } from './CartPage';
 
@@ -24,6 +24,7 @@ export function CheckoutPage() {
   const [method, setMethod] = useState<'pickup' | 'delivery'>('pickup');
   const [address, setAddress] = useState('');
   const [comment, setComment] = useState('');
+  const [notify, setNotify] = useState(inTelegram);
   const [errors, setErrors] = useState<Partial<Record<Fields, string>>>({});
   const [formError, setFormError] = useState<{ text: string; toCart?: boolean } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -62,6 +63,8 @@ export function CheckoutPage() {
     }
     setSubmitting(true);
     try {
+      // Telegram спросит разрешение один раз; без него бот не сможет написать о статусе заказа.
+      const notifyStatus = notify && inTelegram ? await ensureWriteAccess() : false;
       const { order } = await api<{ order: PublicOrder }>('/api/orders', {
         body: {
           clientRequestId: requestId.current,
@@ -71,6 +74,7 @@ export function CheckoutPage() {
           deliveryMethod: method,
           deliveryAddress: method === 'delivery' ? address : null,
           comment,
+          notifyStatus,
           expectedTotalKopecks: check?.totalKopecks,
         },
       });
@@ -166,6 +170,13 @@ export function CheckoutPage() {
           <span className="label">Комментарий к заказу</span>
           <textarea className="input" rows={3} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={1000} placeholder="Удобное время, вопросы продавцу" />
         </label>
+
+        {inTelegram && (
+          <label className="check">
+            <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+            Сообщать о статусе заказа в Telegram
+          </label>
+        )}
 
         {formError && (
           <div className="notice notice-error" role="alert">

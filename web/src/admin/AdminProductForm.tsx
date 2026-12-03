@@ -18,6 +18,7 @@ interface FormState {
   cost: string;
   stock: string;
   description: string;
+  keywords: string;
   imageUrl: string;
   isActive: boolean;
 }
@@ -32,6 +33,7 @@ const EMPTY: FormState = {
   cost: '',
   stock: '1',
   description: '',
+  keywords: '',
   imageUrl: '',
   isActive: true,
 };
@@ -67,6 +69,7 @@ export function AdminProductForm() {
           cost: p.purchasePriceKopecks === null ? '' : kopecksToInput(p.purchasePriceKopecks),
           stock: String(p.stock),
           description: p.description,
+          keywords: p.searchKeywords,
           imageUrl: p.imageUrl ?? '',
           isActive: p.isActive,
         });
@@ -118,6 +121,7 @@ export function AdminProductForm() {
       purchasePriceKopecks,
       stock,
       description: form.description,
+      searchKeywords: form.keywords,
       imageUrl: form.imageUrl.trim() || null,
       isActive: form.isActive,
     };
@@ -221,6 +225,12 @@ export function AdminProductForm() {
       <label className="field">
         <span className="label">Описание</span>
         <textarea className="input" rows={4} value={form.description} onChange={(e) => set('description', e.target.value)} maxLength={3000} />
+      </label>
+
+      <label className="field">
+        <span className="label">Слова для поиска</span>
+        <input className="input" value={form.keywords} onChange={(e) => set('keywords', e.target.value)} maxLength={300} placeholder="гта, колда, русское название" />
+        <span className="muted small">Сокращения и сленг, по которым покупатели ищут игру. В каталоге не показываются.</span>
       </label>
 
       <div className="field">

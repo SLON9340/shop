@@ -47,6 +47,7 @@ export function ProductPage() {
       <Cover product={product} size="large" />
       <div className="card">
         <div className="badges">
+          {product.isNew && <span className="badge badge-new">✨ Новое поступление</span>}
           <span className={`badge badge-${product.platform}`}>{platformLabel(product)}</span>
           <span className="badge">{CONDITION_LABEL[product.condition]}</span>
           {product.isDemo && <span className="badge badge-demo">Тестовый товар</span>}

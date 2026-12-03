@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 export interface TelegramApi {
   call<T = unknown>(method: string, body: Record<string, unknown>): Promise<T>;
   downloadFile(filePath: string, maxBytes: number): Promise<Buffer>;
+  sendDocument(chatId: number | string, file: Buffer, filename: string, caption: string): Promise<void>;
 }
 
 export class TelegramApiError extends Error {
@@ -38,6 +39,16 @@ export function createTelegramApi(botToken: string): TelegramApi {
       const buf = Buffer.from(await res.arrayBuffer());
       if (buf.length > maxBytes) throw new TelegramApiError('downloadFile', 'file too large');
       return buf;
+    },
+    async sendDocument(chatId, file, filename, caption) {
+      const fd = new FormData();
+      fd.append('chat_id', String(chatId));
+      fd.append('caption', caption);
+      fd.append('parse_mode', 'HTML');
+      fd.append('document', new Blob([new Uint8Array(file)]), filename);
+      const res = await fetch(`${base}/sendDocument`, { method: 'POST', body: fd, signal: AbortSignal.timeout(60_000) });
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; description?: string } | null;
+      if (!data?.ok) throw new TelegramApiError('sendDocument', data?.description ?? `HTTP ${res.status}`);
     },
   };
 }

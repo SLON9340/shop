@@ -16,6 +16,8 @@ export interface Product {
   imageUrl: string | null;
   isActive: boolean;
   isDemo: boolean;
+  /** Недавно поступил и есть в наличии. */
+  isNew: boolean;
   updatedAt: string;
 }
 
@@ -73,7 +75,11 @@ export interface AdminOrder extends PublicOrder {
 /** Товар в админке: дополнительно закупочная цена (покупателям не отдаётся). */
 export interface AdminProduct extends Product {
   purchasePriceKopecks: number | null;
+  searchKeywords: string;
+  arrivedAt: string | null;
 }
+
+export type ProductSort = 'default' | 'price_asc' | 'price_desc' | 'new';
 
 export type ReceiptAction = 'add_stock' | 'create' | 'skip';
 export type MatchKind = 'alias' | 'exact' | 'similar' | 'none' | 'manual';

@@ -36,6 +36,7 @@ export const createOrderSchema = z
     deliveryMethod: z.enum(['pickup', 'delivery']),
     deliveryAddress: text(0, 300).optional().nullable(),
     comment: text(0, 1000, true).optional().default(''),
+    notifyStatus: z.boolean().optional().default(true),
     expectedTotalKopecks: z.number().int().min(0).max(MAX_KOPECKS).optional(),
   })
   .superRefine((v, ctx) => {
@@ -56,6 +57,8 @@ export const productQuerySchema = z.object({
   inStock: boolish.optional(),
   minPrice: z.coerce.number().int().min(0).max(MAX_KOPECKS).optional(),
   maxPrice: z.coerce.number().int().min(0).max(MAX_KOPECKS).optional(),
+  newOnly: boolish.optional(),
+  sort: z.enum(['default', 'price_asc', 'price_desc', 'new']).optional().catch(undefined),
 });
 
 export const idParamSchema = z.object({ id });
@@ -88,6 +91,7 @@ export const productInputSchema = z
     imageUrl: z.union([imageUrlSchema, z.literal(''), z.null()]).optional(),
     isActive: z.boolean().optional().default(true),
     purchasePriceKopecks: z.number().int().min(0).max(MAX_KOPECKS).nullable().optional(),
+    searchKeywords: text(0, 300).optional(),
   })
   .superRefine((v, ctx) => {
     if (v.platform === 'playstation' && !v.generation) {
