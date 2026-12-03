@@ -12,6 +12,8 @@ export interface AppConfig {
   uploadDir: string;
   /** Каталог для PDF-накладных. Не раздаётся наружу. По умолчанию — рядом с UPLOAD_DIR. */
   receiptsDir: string;
+  visionApiKey: string | null;
+  visionFolderId: string | null;
   /** Каталог собранного фронтенда (web/dist). Если не существует — статика не раздаётся. */
   webDistDir: string | null;
   appUrl: string | null;
@@ -124,6 +126,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     databasePath: parseDatabasePath(str(env, 'DATABASE_URL') ?? 'file:./data/shop.db'),
     uploadDir,
     receiptsDir: path.resolve(str(env, 'RECEIPTS_DIR') ?? path.join(path.dirname(uploadDir), 'receipts')),
+    visionApiKey: str(env, 'YANDEX_VISION_API_KEY'),
+    visionFolderId: str(env, 'YANDEX_FOLDER_ID'),
     webDistDir: webDist,
     appUrl: str(env, 'APP_URL'),
     botToken: str(env, 'TELEGRAM_BOT_TOKEN'),

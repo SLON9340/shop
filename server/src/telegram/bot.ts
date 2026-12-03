@@ -5,11 +5,12 @@ import type { AppConfig } from '../config.js';
 import { HttpError } from '../errors.js';
 import { formatRub } from '../money.js';
 import { runBackup } from '../services/backup.js';
-import { createReceiptFromPdf, type CreatedReceipt } from '../services/receipts.js';
+import { importReceipt, type CreatedReceipt } from '../services/receipts.js';
+import { MAX_BATCH_BYTES, MAX_RECEIPT_BYTES, type InvoiceFile } from '../services/invoiceImport.js';
+import { requireVision } from '../services/visionOcr.js';
 import { webhookSecret, type TelegramApi } from './botApi.js';
 import { escapeHtml } from './notify.js';
-
-export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
+import { addAlbumPage, albumAnswer, completeAlbum, type TelegramAttachment } from './invoiceAlbums.js';
 
 interface TgUser {
   id: number;
@@ -22,7 +23,9 @@ interface TgMessage {
   chat: { id: number; type: string };
   text?: string;
   document?: { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
-  photo?: unknown[];
+  photo?: { file_id: string; width: number; height: number; file_size?: number }[];
+  media_group_id?: string;
+  reply_to_message?: { message_id: number; media_group_id?: string; text?: string; from?: TgUser };
 }
 interface TgUpdate {
   update_id: number;
@@ -62,7 +65,8 @@ export function receiptReplyText(r: CreatedReceipt, shopName: string): string {
       'Остатки ещё не изменены. Проверьте позиции, укажите цены продажи и обложки для новых товаров и нажмите «Провести».',
     );
   }
-  for (const w of r.warnings) lines.push(`⚠️ ${escapeHtml(w)}`);
+  for (const w of r.warnings.slice(0, 5)) lines.push(`⚠️ ${escapeHtml(w)}`);
+  if (r.warnings.length > 5) lines.push('Остальные предупреждения — в черновике.');
   return lines.join('\n');
 }
 
@@ -88,38 +92,43 @@ export async function handleUpdate(ctx: AppContext, api: TelegramApi, update: Tg
   const receiptsButton = webAppButton(config, 'Поступления', '/admin/receipts');
 
   try {
-    if (msg.document) {
+    const answer = albumAnswer(msg.text ?? '', msg.reply_to_message);
+    if (msg.document || msg.photo?.length || answer) {
       if (!isAdmin) {
         await reply('Загрузка накладных доступна только администраторам магазина.', keyboard(shopButton));
         return;
       }
-      const d = msg.document;
-      const looksPdf = d.mime_type === 'application/pdf' || /\.pdf$/i.test(d.file_name ?? '');
-      if (!looksPdf) {
-        await reply('Пришлите накладную файлом в формате PDF.', keyboard(receiptsButton));
-        return;
-      }
-      if ((d.file_size ?? 0) > MAX_RECEIPT_BYTES) {
-        await reply('Файл больше 10 МБ — такой не принимаю. Загрузите PDF поменьше или внесите позиции вручную.', keyboard(receiptsButton));
-        return;
-      }
-      const file = await api.call<{ file_path?: string }>('getFile', { file_id: d.file_id });
-      if (!file.file_path) throw new Error('getFile без file_path');
-      const buf = await api.downloadFile(file.file_path, MAX_RECEIPT_BYTES);
-      let created: CreatedReceipt;
-      try {
-        created = await createReceiptFromPdf(db, config.receiptsDir, buf, {
-          filename: d.file_name ?? null,
-          source: 'telegram',
-          actor: `admin:tg:${msg.from.id}`,
-        });
-      } catch (err) {
-        if (err instanceof HttpError) {
-          await reply(`Не получилось: ${escapeHtml(err.message)}`, keyboard(receiptsButton));
+      const owner = { chatId: msg.chat.id, adminId: msg.from.id };
+      let attachments: TelegramAttachment[];
+      if (answer) {
+        requireVision(config);
+        attachments = completeAlbum(db, owner, answer);
+      } else {
+        const photo = msg.photo?.length ? msg.photo.reduce((best, p) => p.width * p.height > best.width * best.height ? p : best) : undefined;
+        const file = msg.document ?? photo;
+        if (!file) return;
+        const attachment = { file_id: file.file_id, filename: msg.document?.file_name ?? null };
+        if ((file.file_size ?? 0) > MAX_RECEIPT_BYTES) throw new HttpError(413, 'FILE_TOO_LARGE', 'Файл больше 10 МБ.');
+        if (photo || msg.media_group_id) requireVision(config);
+        if (msg.media_group_id) {
+          if (addAlbumPage(db, owner, msg.media_group_id, msg.message_id, attachment)) {
+            await reply(`Альбом №${msg.message_id}. Сколько в нём страниц накладной? Ответьте числом. По нему я проверю комплект и создам один черновик.`, { reply_markup: { force_reply: true } });
+          }
           return;
         }
-        throw err;
+        attachments = [attachment];
       }
+      const files: InvoiceFile[] = [];
+      let total = 0;
+      for (const attachment of attachments) {
+        const info = await api.call<{ file_path?: string }>('getFile', { file_id: attachment.file_id });
+        if (!info.file_path) throw new Error('getFile без file_path');
+        const bytes = await api.downloadFile(info.file_path, MAX_RECEIPT_BYTES);
+        total += bytes.length;
+        if (total > MAX_BATCH_BYTES) throw new HttpError(413, 'BATCH_LIMIT', 'Общий размер файлов превышает 30 МБ.');
+        files.push({ bytes, filename: attachment.filename });
+      }
+      const created = await importReceipt(db, config.receiptsDir, files, config, { source: 'telegram', actor: `admin:tg:${msg.from.id}` });
       await reply(
         receiptReplyText(created, config.shopName),
         keyboard(webAppButton(config, created.status === 'applied' ? 'Посмотреть поступление' : 'Проверить и провести', `/admin/receipts/${created.id}`)),
@@ -134,14 +143,9 @@ export async function handleUpdate(ctx: AppContext, api: TelegramApi, update: Tg
       return;
     }
 
-    if (msg.photo && isAdmin) {
-      await reply('Фото накладных пока не распознаю. Пришлите PDF-файл или внесите позиции вручную в разделе «Поступления».', keyboard(receiptsButton));
-      return;
-    }
-
     if (isAdmin) {
       await reply(
-        'Чтобы оформить поступление, перешлите сюда накладную поставщика в формате PDF — я распознаю позиции и подготовлю черновик.\n' +
+        'Пришлите PDF, фотографию накладной или альбом страниц. Я распознаю позиции и подготовлю черновик.\n' +
           'Резервная копия базы приходит сюда каждую ночь; сделать её сейчас — команда /backup.',
         keyboard(shopButton, receiptsButton),
       );
@@ -149,6 +153,10 @@ export async function handleUpdate(ctx: AppContext, api: TelegramApi, update: Tg
       await reply(`Здравствуйте! Это бот магазина ${escapeHtml(config.shopName)}. Каталог и заказ — по кнопке ниже.`, keyboard(shopButton));
     }
   } catch (err) {
+    if (err instanceof HttpError) {
+      await reply(escapeHtml(err.message), keyboard(receiptsButton)).catch(() => {});
+      return;
+    }
     log.warn({ err: (err as Error).message }, 'Ошибка обработки сообщения боту');
     await reply('Что-то пошло не так при обработке. Попробуйте ещё раз или внесите поступление вручную.', keyboard(receiptsButton)).catch(() => {});
   }

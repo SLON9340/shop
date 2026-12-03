@@ -4,7 +4,9 @@ import path from 'node:path';
 import type { DB } from '../db.js';
 import { normalizeSearch } from '../db.js';
 import { HttpError } from '../errors.js';
-import { parseInvoicePdf, type ParsedInvoice } from './invoicePdf.js';
+import type { ParsedInvoice } from './invoicePdf.js';
+import { checkBatch, readInvoice, type InvoiceFile } from './invoiceImport.js';
+import type { VisionConfig } from './visionOcr.js';
 import { createProduct, type Condition, type Generation, type Platform } from './products.js';
 
 export type ReceiptAction = 'add_stock' | 'create' | 'skip';
@@ -252,46 +254,29 @@ function summarize(db: DB, id: number, duplicate: boolean): CreatedReceipt {
   };
 }
 
-export class PdfReadError extends HttpError {
-  constructor() {
-    super(422, 'PDF_UNREADABLE', 'Не удалось прочитать PDF. Проверьте, что файл не повреждён и не защищён паролем.');
-  }
-}
-
-export function isPdf(buf: Buffer): boolean {
-  return buf.length > 5 && buf.subarray(0, 5).toString('ascii') === '%PDF-';
-}
-
-/**
- * Создаёт черновик поступления из PDF: сохраняет файл в закрытый каталог, распознаёт позиции.
- * Повторная загрузка того же файла не создаёт второй черновик (защита от двойного прихода).
- */
-export async function createReceiptFromPdf(
+/** Сохраняет оригинал и один черновик на весь комплект страниц. */
+export async function importReceipt(
   db: DB,
   receiptsDir: string,
-  buf: Buffer,
-  opts: { filename: string | null; source: 'upload' | 'telegram'; actor: string },
+  files: InvoiceFile[],
+  config: VisionConfig,
+  opts: { source: 'upload' | 'telegram'; actor: string },
 ): Promise<CreatedReceipt> {
-  if (!isPdf(buf)) throw new HttpError(415, 'NOT_PDF', 'Нужен файл в формате PDF');
-  const sha = crypto.createHash('sha256').update(buf).digest('hex');
-  const existing = db.prepare('SELECT id FROM supplier_receipts WHERE file_sha256 = ? ORDER BY id LIMIT 1').get(sha) as
-    | { id: number }
-    | undefined;
+  checkBatch(files);
+  const hashes = files.map(f => crypto.createHash('sha256').update(f.bytes).digest('hex'));
+  // Для одного файла сохраняем прежний ключ дубликата, включая ранее загруженные PDF.
+  const sha = hashes.length === 1 ? hashes[0]! : crypto.createHash('sha256').update(hashes.join(':')).digest('hex');
+  const lookup = () => db.prepare('SELECT id FROM supplier_receipts WHERE file_sha256 = ? ORDER BY id LIMIT 1').get(sha) as { id: number } | undefined;
+  const existing = lookup();
   if (existing) return summarize(db, existing.id, true);
 
-  let parsed: ParsedInvoice;
-  try {
-    parsed = await parseInvoicePdf(new Uint8Array(buf));
-  } catch {
-    throw new PdfReadError();
-  }
-
+  const { parsed, pdf, filename } = await readInvoice(files, config);
   await fs.mkdir(receiptsDir, { recursive: true });
   const fileName = `${crypto.randomUUID()}.pdf`;
-  await fs.writeFile(path.join(receiptsDir, fileName), buf, { flag: 'wx' });
-
-  const items = itemsFromParsed(db, parsed);
-  const id = db.transaction(() => {
+  const filePath = path.join(receiptsDir, fileName);
+  const insert = db.transaction(() => {
+    const raced = lookup();
+    if (raced) return summarize(db, raced.id, true);
     const info = db
       .prepare(
         `INSERT INTO supplier_receipts (source, supplier_name, document_number, document_date, document_total_kopecks,
@@ -304,17 +289,30 @@ export async function createReceiptFromPdf(
         parsed.documentNumber,
         parsed.documentDate,
         parsed.documentTotalKopecks,
-        opts.filename ? opts.filename.slice(0, 200) : null,
+        filename ? filename.slice(0, 200) : null,
         fileName,
         sha,
         JSON.stringify(parsed.warnings),
         opts.actor,
       );
     const rid = Number(info.lastInsertRowid);
-    insertItems(db, rid, items);
-    return rid;
-  })();
-  return summarize(db, id, false);
+    insertItems(db, rid, itemsFromParsed(db, parsed));
+    return summarize(db, rid, false);
+  });
+  const handle = await fs.open(filePath, 'wx');
+  let retained = false;
+  try {
+    try {
+      await handle.writeFile(pdf);
+    } finally {
+      await handle.close();
+    }
+    const result = insert.immediate();
+    retained = !result.duplicate;
+    return result;
+  } finally {
+    if (!retained) await fs.rm(filePath, { force: true });
+  }
 }
 
 export function createManualReceipt(db: DB, actor: string): number {

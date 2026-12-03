@@ -17,6 +17,8 @@ export interface PdfCell {
 }
 
 export interface PdfLine {
+  /** Номер страницы оригинала при распознавании фотографии или скана. */
+  ocrPage?: number;
   y: number;
   h: number;
   cells: PdfCell[];
@@ -27,7 +29,7 @@ export const MAX_PDF_PAGES = 30;
 const require = createRequire(import.meta.url);
 
 /** Извлекает текст PDF в виде строк с ячейками (по координатам). Страницы — по порядку. */
-export async function extractPdfLines(data: Uint8Array): Promise<{ pages: PdfLine[][]; pageCount: number }> {
+export async function extractPdfLines(data: Uint8Array, detectScans = false) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const pkgDir = path.dirname(require.resolve('pdfjs-dist/package.json'));
   const task = pdfjs.getDocument({
@@ -42,6 +44,7 @@ export async function extractPdfLines(data: Uint8Array): Promise<{ pages: PdfLin
   try {
     const doc = await task.promise;
     const pages: PdfLine[][] = [];
+    const scanPages = new Set<number>();
     const n = Math.min(doc.numPages, MAX_PDF_PAGES);
     for (let i = 1; i <= n; i++) {
       const page = await doc.getPage(i);
@@ -52,10 +55,19 @@ export async function extractPdfLines(data: Uint8Array): Promise<{ pages: PdfLin
         const h = it.height || Math.hypot(it.transform[2] ?? 0, it.transform[3] ?? 0) || 6;
         items.push({ s: it.str, x: it.transform[4] ?? 0, y: it.transform[5] ?? 0, w: it.width, h });
       }
-      pages.push(groupLines(items));
+      const lines = groupLines(items);
+      pages.push(lines);
+      if (detectScans && !lines.some((line, idx) => findDataRow(line, idx))) {
+        if (!lines.length) scanPages.add(i);
+        else {
+          // На скане иногда есть отдельный текстовый слой с номером страницы.
+          const ops = await page.getOperatorList();
+          if (ops.fnArray.some(op => op === pdfjs.OPS.paintImageXObject || op === pdfjs.OPS.paintInlineImageXObject)) scanPages.add(i);
+        }
+      }
       page.cleanup();
     }
-    return { pages, pageCount: doc.numPages };
+    return { pages, pageCount: doc.numPages, scanPages };
   } finally {
     await task.destroy();
   }
@@ -136,6 +148,26 @@ interface DataRow {
   unitCostKopecks: number;
   vatIncluded: boolean;
   titleCells: PdfCell[];
+}
+
+interface InvoiceColumns { title: number; quantity: number; price: number }
+
+function ocrColumns(line: PdfLine): InvoiceColumns | null {
+  const column = (pattern: RegExp) => line.cells.find(c => pattern.test(c.text))?.x;
+  const title = column(/наименование|название товара/i);
+  const quantity = column(/количество|кол[-.\s]*во/i);
+  const price = column(/^цена(?:\s|,|$)|закупочная цена/i);
+  return title !== undefined && quantity !== undefined && price !== undefined ? { title, quantity, price } : null;
+}
+
+/** При отсутствии подтверждённой суммы допускаем только явно подписанные колонки OCR. */
+function rowFromColumns(line: PdfLine, lineIndex: number, columns: InvoiceColumns): DataRow | null {
+  const cell = (x: number) => line.cells.find(c => c.x === x);
+  const title = cell(columns.title);
+  const q = parseNumberCell(cell(columns.quantity)?.text ?? '');
+  const p = parseNumberCell(cell(columns.price)?.text ?? '');
+  if (!title || !q || q % 10_000 || q < 0 || q > 100_000 * 10_000 || p === null || p <= 0) return null;
+  return { lineIndex, line, quantity: q / 10_000, unitCostKopecks: Math.round(p / 100), vatIncluded: false, titleCells: [title] };
 }
 
 /** Ищет в строке тройку «количество × цена = сумма». */
@@ -244,8 +276,10 @@ export function parseInvoice(pages: PdfLine[][]): ParsedInvoice {
 
   for (const lines of pages) {
     const rows: DataRow[] = [];
+    let columns: InvoiceColumns | null = null;
     lines.forEach((line, idx) => {
       const t = lineText(line);
+      if (line.ocrPage && HEADER_RE.test(t)) columns = ocrColumns(line) ?? columns;
       if (TOTAL_RE.test(t)) {
         for (const c of line.cells) {
           const v = parseNumberCell(c.text);
@@ -253,8 +287,20 @@ export function parseInvoice(pages: PdfLine[][]): ParsedInvoice {
         }
         return;
       }
-      const row = findDataRow(line, idx);
+      let row = findDataRow(line, idx);
+      if (columns && line.ocrPage) {
+        const labeled = rowFromColumns(line, idx, columns);
+        if (labeled && (!row || row.quantity !== labeled.quantity || (!row.vatIncluded && row.unitCostKopecks !== labeled.unitCostKopecks))) {
+          row = labeled;
+          warnings.push(`OCR, стр. ${line.ocrPage}: сверьте количество и закупочную цену «${labeled.titleCells[0]!.text.slice(0, 100)}». Сумма строки не подтверждена.`);
+        } else if (row && labeled) {
+          row.titleCells = labeled.titleCells;
+        }
+      }
       if (row) rows.push(row);
+      else if (line.ocrPage && !HEADER_RE.test(t) && line.cells.length >= 2 && /\d/.test(t) && /\p{L}/u.test(t)) {
+        warnings.push(`OCR, стр. ${line.ocrPage}: проверьте строку «${t.slice(0, 100)}». Количество, цена и сумма не подтверждены.`);
+      }
     });
     if (rows.length === 0) continue;
 
@@ -302,6 +348,7 @@ export function parseInvoice(pages: PdfLine[][]): ParsedInvoice {
       const title = parts.map((p) => p.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 150);
       const raw = [lineText(r.line), ...(continuation.get(r.lineIndex) ?? []).map(lineText)].join(' / ').slice(0, 500);
       const { platform, generation } = detectPlatform(title);
+      if (r.line.ocrPage && !title) warnings.push(`OCR, стр. ${r.line.ocrPage}: проверьте название позиции ${items.length + 1}.`);
       items.push({
         position: items.length + 1,
         rawText: raw,

@@ -8,14 +8,14 @@ import { HttpError } from '../errors.js';
 import {
   applyReceipt,
   createManualReceipt,
-  createReceiptFromPdf,
+  importReceipt,
   deleteDraftReceipt,
   getReceipt,
   listReceipts,
   receiptFilePath,
   saveReceipt,
 } from '../services/receipts.js';
-import { MAX_RECEIPT_BYTES } from '../telegram/bot.js';
+import { MAX_BATCH_BYTES, MAX_RECEIPT_BYTES, MAX_RECEIPT_FILES, type InvoiceFile } from '../services/invoiceImport.js';
 import { notifyCustomer } from '../telegram/customerNotify.js';
 import { changeOrderStatus, getOrder, listOrders, STATUS_TRANSITIONS } from '../services/orders.js';
 import {
@@ -186,16 +186,15 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
 
   app.post('/api/admin/receipts/upload', async (req, reply) => {
     const actor = admin(req);
-    const file = await req.file({ limits: { fileSize: MAX_RECEIPT_BYTES, files: 1 } });
-    if (!file) throw new HttpError(400, 'NO_FILE', 'Файл не передан');
-    const buf = await file.toBuffer().catch(() => {
-      throw new HttpError(413, 'FILE_TOO_LARGE', 'Файл больше 10 МБ');
-    });
-    const created = await createReceiptFromPdf(db, config.receiptsDir, buf, {
-      filename: file.filename || null,
-      source: 'upload',
-      actor,
-    });
+    const files: InvoiceFile[] = [];
+    let total = 0;
+    for await (const file of req.files({ limits: { files: MAX_RECEIPT_FILES, fileSize: MAX_RECEIPT_BYTES, fields: 0 } })) {
+      const bytes = await file.toBuffer();
+      total += bytes.length;
+      if (total > MAX_BATCH_BYTES) throw new HttpError(413, 'BATCH_LIMIT', 'Общий размер файлов превышает 30 МБ.');
+      files.push({ bytes, filename: file.filename || null });
+    }
+    const created = await importReceipt(db, config.receiptsDir, files, config, { source: 'upload', actor });
     reply.code(created.duplicate ? 200 : 201);
     return { result: created };
   });

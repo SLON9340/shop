@@ -11,7 +11,7 @@ interface UploadResult {
   status: 'draft' | 'applied';
 }
 
-const SOURCE_LABEL = { upload: 'PDF', telegram: 'PDF из бота', manual: 'вручную' } as const;
+const SOURCE_LABEL = { upload: 'из админки', telegram: 'из Telegram', manual: 'вручную' } as const;
 
 /** Список поступлений от поставщиков и загрузка новой накладной. */
 export function AdminReceipts() {
@@ -31,16 +31,20 @@ export function AdminReceipts() {
     load();
   }, [load]);
 
-  async function upload(file: File) {
+  async function upload(files: File[]) {
     setNotice(null);
-    if (file.size > 10 * 1024 * 1024) {
+    if (files.some(file => file.size > 10 * 1024 * 1024)) {
       setNotice('Файл больше 10 МБ.');
+      return;
+    }
+    if (files.length > 10 || files.reduce((total, f) => total + f.size, 0) > 30 * 1024 * 1024) {
+      setNotice('Выберите до 10 фотографий общим размером до 30 МБ.');
       return;
     }
     setBusy('upload');
     try {
       const fd = new FormData();
-      fd.append('file', file);
+      for (const file of files) fd.append('file', file);
       const { result } = await api<{ result: UploadResult }>('/api/admin/receipts/upload', { form: fd, method: 'POST' });
       if (result.duplicate && result.status === 'applied') {
         setNotice(`Эта накладная уже проведена (поступление №${result.id}). Повторно остатки не добавляются.`);
@@ -71,20 +75,21 @@ export function AdminReceipts() {
       <div className="card stack">
         <h1 className="page-title">Поступление товара</h1>
         <p className="muted small">
-          Загрузите PDF-накладную поставщика (УПД, ТОРГ-12, счёт-фактура) — позиции распознаются автоматически. Остатки изменятся только после того, как вы
-          проверите черновик и нажмёте «Провести». Ещё проще — переслать PDF боту магазина в личные сообщения.
+          Выберите один PDF или фотографии страниц одной накладной в порядке чтения (JPEG, PNG).
+          Их также можно отправить боту в личные сообщения. Проверьте черновик и нажмите «Провести», чтобы обновить остатки.
         </p>
         <label className={`btn btn-primary btn-block file-btn ${busy ? 'is-disabled' : ''}`}>
-          {busy === 'upload' ? 'Распознаём накладную…' : '📄 Загрузить PDF-накладную'}
+          {busy === 'upload' ? 'Распознаём накладную…' : 'Загрузить PDF или фотографии'}
           <input
             type="file"
-            accept="application/pdf,.pdf"
+            accept="application/pdf,.pdf,image/jpeg,image/png"
+            multiple
             hidden
             disabled={busy !== null}
             onChange={(e) => {
-              const f = e.target.files?.[0];
+              const files = Array.from(e.target.files ?? []);
               e.target.value = '';
-              if (f) void upload(f);
+              if (files.length) void upload(files);
             }}
           />
         </label>
