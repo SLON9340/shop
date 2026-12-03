@@ -6,6 +6,8 @@ export type OrderStatus = 'new' | 'confirmed' | 'ready' | 'shipped' | 'completed
 
 export interface ConsoleDetails {model:string;storage:string;kit:string;defects:string;warranty:string;photos:string[]}
 export interface Product {
+  sku: string;
+  sale?: { priceKopecks: number; percent: number; expires: string; fixed: boolean };
   consoleDetails?: Partial<ConsoleDetails>;
   id: number;
   title: string;
@@ -91,6 +93,7 @@ export type ReceiptAction = 'add_stock' | 'create' | 'skip';
 export type MatchKind = 'alias' | 'exact' | 'similar' | 'none' | 'manual';
 
 export interface ReceiptProductBrief {
+  sku: string;
   id: number;
   title: string;
   platform: Platform;
@@ -103,6 +106,7 @@ export interface ReceiptProductBrief {
 }
 
 export interface ReceiptItem {
+  sku: string | null;
   id: number;
   position: number;
   rawText: string;

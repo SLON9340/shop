@@ -17,6 +17,7 @@ type PlatformKey = '' | 'playstation' | 'PS3' | 'PS5' | 'PS4' | 'switch';
 
 interface Draft {
   key: string;
+  sku: string;
   title: string;
   sourceTitle: string;
   rawText: string;
@@ -47,6 +48,7 @@ function toPlatformKey(i: { platform: string | null; generation: string | null }
 function toDraft(i: ReceiptItem, discPhoto?: boolean): Draft {
   return {
     key: nextKey(),
+    sku: i.sku ?? '',
     title: i.title,
     sourceTitle: i.sourceTitle,
     rawText: i.rawText,
@@ -69,6 +71,7 @@ function toDraft(i: ReceiptItem, discPhoto?: boolean): Draft {
 function emptyDraft(): Draft {
   return {
     key: nextKey(),
+    sku: '',
     title: '',
     sourceTitle: '',
     rawText: '',
@@ -111,6 +114,7 @@ function draftProblems(d: Draft): string[] {
 function toPayload(d: Draft) {
   const platform = d.platform === 'switch' ? 'switch' : d.platform ? 'playstation' : null;
   return {
+    sku: d.sku.trim(),
     title: d.title.trim() || d.sourceTitle || 'Без названия',
     sourceTitle: d.sourceTitle,
     rawText: d.rawText,
@@ -495,6 +499,10 @@ function ItemCard({ d, index, readOnly, genres, serverError, onChange, onRemove 
           </button>
         )}
       </div>
+      {!skip && <label className="field">Артикул
+        <input className="input" value={d.sku} maxLength={64} disabled={readOnly} onChange={e => onChange({ sku: e.target.value })}
+          placeholder={d.action === 'add_stock' || readOnly ? d.product?.sku : 'Присвоится при проведении'} />
+      </label>}
       {d.rawText && <div className="muted small raw-line">{d.rawText}</div>}
 
       <label className="field">
@@ -523,7 +531,7 @@ function ItemCard({ d, index, readOnly, genres, serverError, onChange, onRemove 
             ] as const
           ).map(([v, label]) => (
             <label key={v} className={d.action === v ? 'active' : ''}>
-              <input type="radio" name={`action-${d.key}`} checked={d.action === v} onChange={() => onChange({ action: v, product: v === 'add_stock' ? (d.product ?? d.suggested) : d.product })} />
+              <input type="radio" name={`action-${d.key}`} checked={d.action === v} onChange={() => onChange({ action: v, sku: '', product: v === 'add_stock' ? (d.product ?? d.suggested) : d.product })} />
               {label}
             </label>
           ))}
@@ -539,7 +547,7 @@ function ItemCard({ d, index, readOnly, genres, serverError, onChange, onRemove 
           {!readOnly && d.suggested && (
             <div className="notice notice-info small">
               Похоже на товар «{d.suggested.title}» ({platformLabel(d.suggested)}, остаток {d.suggested.stock}).{' '}
-              <button type="button" className="link-btn" onClick={() => onChange({ action: 'add_stock', product: d.suggested, matchKind: 'manual' })}>
+              <button type="button" className="link-btn" onClick={() => onChange({ action: 'add_stock', sku: '', product: d.suggested, matchKind: 'manual' })}>
                 Пополнить его
               </button>
             </div>
@@ -652,7 +660,7 @@ function RestockPanel({
         initialQuery={d.title}
         suggested={d.suggested}
         onPick={(prod) => {
-          onChange({ product: prod, matchKind: 'manual' });
+          onChange({ product: prod, sku: prod.id === p?.id ? d.sku : '', matchKind: 'manual' });
           setPicking(false);
         }}
         onCancel={p ? () => setPicking(false) : undefined}
@@ -747,6 +755,7 @@ function ProductPicker({
 
   const brief = (p: AdminProduct): ReceiptProductBrief => ({
     id: p.id,
+    sku: p.sku,
     title: p.title,
     platform: p.platform,
     generation: p.generation,

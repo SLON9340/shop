@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { skuSchema } from './services/sku.js';
 import { productTypes } from './services/productTypes.js';
 import { ORDER_STATUSES } from './services/orders.js';
 
@@ -89,6 +90,7 @@ export const consoleDetailsSchema = z.object({
 });
 export const productInputSchema = z
   .object({
+    sku: skuSchema.optional(),
     title: text(1, 150),
     consoleDetails: consoleDetailsSchema.optional(),
     productType: z.enum(productTypes).optional(),
@@ -149,6 +151,7 @@ const optionalImage = z.union([imageUrlSchema, z.literal(''), z.null()]).optiona
 
 export const receiptItemSchema = z
   .object({
+    sku: skuSchema.nullish().transform(sku => sku ?? undefined),
     title: text(1, 150),
     productType: z.enum(productTypes).optional(),
     sourceTitle: z.string().max(300).optional().default(''),

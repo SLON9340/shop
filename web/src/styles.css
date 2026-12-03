@@ -477,6 +477,10 @@ textarea {
   padding: 8px;
 }
 
+.product-prices { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3em .45em; }
+.product-prices del { font-size: .73em; color: var(--hint); font-weight: 400; }
+.discount-badge { background: #c62846; color: white; font-size: .72em; font-weight: 700; border-radius: .4em; padding: .12em .45em; }
+.discount-note { flex-basis: 100%; font-size: .72rem; font-weight: 400; }
 .price {
   font-weight: 700;
   font-size: 17px;

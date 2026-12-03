@@ -1,7 +1,7 @@
 import { isPlayStationService, productLabels } from '../productTypes';
 import { Link } from 'react-router-dom';
 import { useCart } from '../cart';
-import { formatRub } from '../format';
+import { ProductPrice, useProductSale } from './ProductPrice';
 import { CONDITION_LABEL, platformLabel } from '../labels';
 import { haptic } from '../telegram';
 import type { Product } from '../types';
@@ -14,6 +14,7 @@ export function StockText({ stock }: { stock: number }) {
 
 export function ProductCard({ product }: { product: Product }) {
   const cart = useCart();
+  const sale = useProductSale(product);
   const inCart = cart.quantityOf(product.id);
   const canAdd = product.stock > 0 && inCart < product.stock;
 
@@ -32,7 +33,7 @@ export function ProductCard({ product }: { product: Product }) {
           {product.productType !== 'game' && <div className="muted small">{productLabels[product.productType]}</div>}
           {product.productType === 'game' && product.genre && <div className="muted small">{product.genre.name}</div>}
           {product.description && <p className="product-desc">{product.description}</p>}
-          <div className="price">{formatRub(product.priceKopecks)}</div>
+          <ProductPrice base={product.priceKopecks} sale={sale} />
           <StockText stock={product.stock} />
         </div>
       </Link>

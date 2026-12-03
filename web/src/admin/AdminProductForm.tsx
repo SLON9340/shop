@@ -13,6 +13,7 @@ import { isPlayStationService, type ProductType } from '../productTypes';
 
 interface FormState {
   productType: ProductType;
+  sku: string;
   title: string;
   platform: Platform;
   generation: Generation | '';
@@ -28,6 +29,7 @@ interface FormState {
 }
 
 const EMPTY: FormState = {
+  sku: '',
   title: '',
   productType: 'game',
   platform: 'playstation',
@@ -67,6 +69,7 @@ export function AdminProductForm() {
         setIsDemo(p.isDemo);
         setDetails({model:"",storage:"",kit:"",defects:"",warranty:"",photos:[],...p.consoleDetails});
         setForm({
+          sku: p.sku,
           title: p.title,
           productType: p.productType,
           platform: p.platform,
@@ -120,6 +123,7 @@ export function AdminProductForm() {
     setBusy(true);
     setFormError(null);
     const body = {
+      sku: form.sku.trim(),
       title: form.title,
       consoleDetails: form.productType==='console' ? details : undefined,
       productType: form.productType,
@@ -185,6 +189,9 @@ export function AdminProductForm() {
         {errors.title && <span className="field-error">{errors.title}</span>}
       </label>
 
+      <label className="field">Артикул
+        <input className="input" value={form.sku} maxLength={64} placeholder="Присвоится автоматически" onChange={e => set('sku', e.target.value)} />
+      </label>
       <div className="row">
         <label className="field">
           <span className="label">Платформа *</span>

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useCatalogRefresh } from '../useCatalogRefresh';
 import { api, ApiError } from '../api';
 import { useCart } from '../cart';
 import { BottomAction } from '../components/BottomAction';
 import { Cover } from '../components/Cover';
+import { ProductPrice, useProductSale } from '../components/ProductPrice';
 import { StockText } from '../components/ProductCard';
 import { Stepper } from '../components/Stepper';
 import { Empty, ErrorBox, Loading } from '../components/States';
@@ -20,24 +22,33 @@ export function ProductPage() {
   const cart = useCart();
   const { config } = useShop();
   const [product, setProduct] = useState<Product | null>(null);
+  const sale = useProductSale(product);
   const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
 
-  const load = useCallback(() => {
-    setError(null);
+  const latest = useRef(0);
+  const load = useCallback((background = false) => {
+    const request = ++latest.current;
+    if (!background) setError(null);
     api<{ product: Product }>(`/api/products/${encodeURIComponent(id ?? '')}`)
       .then((r) => {
+        if (request !== latest.current) return;
         setProduct(r.product);
+        setError(null);
         cart.syncStock(r.product.id, r.product.stock, r.product.priceKopecks);
       })
-      .catch((e: Error) => setError({ message: e.message, notFound: e instanceof ApiError && (e.status === 404 || e.status === 400) }));
+      .catch((e: Error) => {
+        if (request === latest.current && !background) setError({ message: e.message, notFound: e instanceof ApiError && (e.status === 404 || e.status === 400) });
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   useEffect(() => {
     load();
+    return () => { latest.current++; };
   }, [load]);
+  useCatalogRefresh(useCallback(() => load(true), [load]));
 
   if (error?.notFound) return <Empty icon="🕹️" title="Товар не найден">{<p className="muted">Возможно, его сняли с продажи.</p>}</Empty>;
-  if (error) return <ErrorBox message={error.message} onRetry={load} />;
+  if (error) return <ErrorBox message={error.message} onRetry={() => load()} />;
   if (!product) return <Loading />;
 
   const inCart = cart.quantityOf(product.id);
@@ -54,10 +65,11 @@ export function ProductPage() {
           {product.isDemo && <span className="badge badge-demo">Тестовый товар</span>}
         </div>
         <h1 className="product-page-title">{product.title}</h1>
-        <div className="price price-lg">{formatRub(product.priceKopecks)}</div>
+        <ProductPrice base={product.priceKopecks} sale={sale} large />
         <StockText stock={product.stock} />
 
         <dl className="specs">
+          <dt>Артикул</dt><dd>{product.sku}</dd>
           <dt>Платформа</dt>
           <dd>{platformLabel(product)}</dd>
           <dt>Категория</dt>
@@ -89,7 +101,7 @@ export function ProductPage() {
       </div>
 
       <BottomAction
-        text={outOfStock ? 'Нет в наличии' : inCart ? `Перейти в корзину · ${cart.count} шт.` : `Добавить в корзину · ${formatRub(product.priceKopecks)}`}
+        text={outOfStock ? 'Нет в наличии' : inCart ? `Перейти в корзину · ${cart.count} шт.` : `Добавить в корзину · ${formatRub(sale?.priceKopecks ?? product.priceKopecks)}`}
         disabled={outOfStock}
         onClick={() => {
           if (inCart) navigate('/cart');

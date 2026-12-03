@@ -3,7 +3,7 @@ import { api } from '../api';
 import { productLabels } from '../productTypes';
 import { formatRub } from '../format';
 
-interface Offer {id:number; title:string; code:string|null; amount:number; kind:string; expires:string; enabled:number}
+interface Offer {sku:string|null; id:number; title:string; code:string|null; amount:number; kind:string; expires:string; enabled:number}
 export function AdminPromotions(){
   const [offers,setOffers]=useState<Offer[]>([]), [error,setError]=useState(''), [busy,setBusy]=useState(false);
   const load=()=>api<{offers:Offer[]}>('/api/admin/promotions').then(r=>setOffers(r.offers));
@@ -19,7 +19,7 @@ export function AdminPromotions(){
       try{
         await api('/api/admin/promotions',{body:{title:str('title'), code:str('code')||null, kind,
           amount:Math.round(Number(str('amount'))*(kind==='fixed'?100:1)), expires:new Date(str('expires')+':00+03:00').toISOString(),
-          minimum:Math.round(Number(str('minimum'))*100),max_uses:number('limit'),per_user:number('user'),product_id:number('product'),
+          minimum:Math.round(Number(str('minimum'))*100),max_uses:number('limit'),per_user:number('user'),sku:str('sku'),
           category:str('category')||null,system:str('system')||null}});
         form.reset();setKind('percent');await load();
       }catch(err){setError((err as Error).message);}finally{setBusy(false);}
@@ -31,11 +31,13 @@ export function AdminPromotions(){
       <label className="field">Действует до (Москва)<input className="input" name="expires" type="datetime-local" required/></label>
       <label className="field">Категория<select className="input" name="category"><option value="">Все категории</option>{Object.entries(productLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
       <label className="field">Платформа<select className="input" name="system"><option value="">Все платформы</option>{['PS3','PS4','PS5','switch'].map(v=><option key={v} value={v}>{v==='switch'?'Nintendo Switch 2':v}</option>)}</select></label>
-      {([['product','ID конкретного товара'],['minimum','Минимальная сумма корзины, ₽'],['limit','Лимит применений'],['user','Лимит на Telegram-покупателя']] as const).map(([name,label])=><label className="field" key={name}>{label}<input className="input" type="number" min="1" step={name==='minimum'?0.01:1} name={name}/></label>)}
+      <label className="field">Артикул конкретного товара<input className="input" name="sku" maxLength={64} placeholder="Все товары" /></label>
+      {([['minimum','Минимальная сумма корзины, ₽'],['limit','Лимит применений'],['user','Лимит на Telegram-покупателя']] as const).map(([name,label])=><label className="field" key={name}>{label}<input className="input" type="number" min="1" step={name==='minimum'?0.01:1} name={name}/></label>)}
       <button className="btn btn-primary" disabled={busy}>Создать акцию</button>
     </form>
     {error && <p role="alert">{error}</p>}
     {offers.map(p=><article key={p.id}><strong>{p.title}</strong> · {p.kind==='percent'?p.amount+'%':formatRub(p.amount)} · {p.code??'Автоматическая'}
+      {p.sku && <p>Артикул {p.sku}</p>}
       <p>До {new Date(p.expires).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} МСК</p>
       {!p.enabled?'Остановлена':Date.parse(p.expires)<=Date.now()?'Завершена':<button className="btn btn-secondary" disabled={busy} onClick={async()=>{setBusy(true);try{await api('/api/admin/promotions/'+p.id+'/stop',{method:'POST'});await load();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>Остановить</button>}</article>)}
   </section>;

@@ -114,6 +114,7 @@ describe('поступления через админку', () => {
 
     const items = receipt.items.map((i: Record<string, unknown>, idx: number) => ({
       ...i,
+      sku: idx === 2 ? null : 'игра-' + idx,
       salePriceKopecks: idx === 0 ? null : 4500_00,
       imageUrl: idx === 1 ? 'https://example.com/cover.jpg' : null,
       platform: idx === 2 ? 'switch' : i.platform,
@@ -121,9 +122,12 @@ describe('поступления через админку', () => {
     }));
     const saved = await app.inject({ method: 'PUT', url: `/api/admin/receipts/${created.id}`, headers: admin, payload: { supplierName: 'ООО «Тестовый поставщик»', items } });
     expect(saved.statusCode).toBe(200);
+    expect(saved.json().receipt.items[1].sku).toBe('ИГРА-1');
+    expect(db.prepare('SELECT sku FROM products WHERE id=?').get(existing.id)).toEqual({sku: existing.sku});
 
     const applied = await app.inject({ method: 'POST', url: `/api/admin/receipts/${created.id}/apply`, headers: admin });
     expect(applied.statusCode).toBe(200);
+    expect(db.prepare('SELECT sku FROM products WHERE sku LIKE ? ORDER BY id').all('ИГРА-%')).toEqual([{sku:'ИГРА-0'}, {sku:'ИГРА-1'}]);
     expect(applied.json().result).toMatchObject({ restocked: 1, created: 2, units: 6, hiddenWithoutCover: 1 });
 
     // Остаток +3, закупочная цена — средневзвешенная, цена продажи не изменилась.

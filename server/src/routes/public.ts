@@ -1,8 +1,9 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppContext } from '../app.js';
 import { getTelegramUser, RateLimiter } from '../auth.js';
 import { HttpError } from '../errors.js';
 import { checkCart, createOrder, listOrdersForUser, upsertTelegramUser } from '../services/orders.js';
+import { catalogPrices } from '../services/promotions.js';
 import { getProduct, listGenres, listProducts } from '../services/products.js';
 import { notifyCustomer } from '../telegram/customerNotify.js';
 import { formatOrderMessage } from '../telegram/notify.js';
@@ -40,10 +41,19 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
       AND (p.max_uses IS NULL OR p.max_uses>(SELECT count(*) FROM order_discounts d WHERE d.promotion_id=p.id))
     ORDER BY p.expires`).all()}));
 
-  app.get('/api/products', async (req) => {
+  function pricingUser(req: FastifyRequest) {
+    const user = getTelegramUser(req, config);
+    if (!user) return null;
+    const row = db.prepare('SELECT id FROM users WHERE telegram_id=?').get(user.id) as { id: number } | undefined;
+    // У нового Telegram-покупателя ещё нет использований акций.
+    return row?.id ?? 0;
+  }
+
+  app.get('/api/products', async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
     const q = productQuerySchema.parse(req.query);
     return {
-      products: listProducts(db, {
+      products: catalogPrices(db, listProducts(db, {
         q: q.q || undefined,
         platform: q.platform,
         generation: q.platform === 'switch' ? undefined : q.generation,
@@ -55,15 +65,16 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
         newOnly: q.newOnly,
         sort: q.sort,
         newDays: config.newArrivalDays,
-      }),
+      }), pricingUser(req)),
     };
   });
 
-  app.get('/api/products/:id', async (req) => {
+  app.get('/api/products/:id', async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
     const { id } = idParamSchema.parse(req.params);
     const product = getProduct(db, id, config.newArrivalDays);
     if (!product) throw new HttpError(404, 'NOT_FOUND', 'Товар не найден');
-    return { product };
+    return { product: catalogPrices(db, [product], pricingUser(req))[0] };
   });
 
   app.post('/api/cart/check', async (req) => {
@@ -114,7 +125,6 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
             telegramId: user?.id ?? null,
             items: order.items.map((i) => ({ title: i.title, quantity: i.quantity, unitPriceKopecks: i.unitPriceKopecks })),
           },
-          config.appUrl,
         ),
       );
       void notifyCustomer(telegram, config, order, 'new', req.log);

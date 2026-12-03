@@ -10,12 +10,14 @@ import { inferProductType, type ProductType } from './productTypes.js';
 import { corroboratesTitle, spineSerialAlias } from './discSpines.js';
 import { checkBatch, readInvoice, type InvoiceFile } from './invoiceImport.js';
 import type { VisionConfig } from './visionOcr.js';
+import { setProductSku } from './sku.js';
 import { createProduct, type Condition, type Generation, type Platform } from './products.js';
 
 export type ReceiptAction = 'add_stock' | 'create' | 'skip';
 export type MatchKind = 'alias' | 'exact' | 'similar' | 'none' | 'manual';
 
 export interface ReceiptItemInput {
+  sku?: string;
   productType?: ProductType;
   title: string;
   sourceTitle?: string;
@@ -63,6 +65,7 @@ interface ReceiptRow {
 }
 
 interface ItemRow {
+  sku: string | null;
   product_type: ProductType;
   id: number;
   position: number;
@@ -85,6 +88,7 @@ interface ItemRow {
 }
 
 interface ProductBrief {
+  sku: string;
   id: number;
   title: string;
   platform: Platform;
@@ -178,8 +182,8 @@ function insertItems(db: DB, receiptId: number, items: ReceiptItemInput[]) {
   const stmt = db.prepare(
     `INSERT INTO supplier_receipt_items (receipt_id, position, raw_text, source_title, title, quantity, unit_cost_kopecks,
        action, product_id, suggested_product_id, match_kind, platform, generation, condition, genre_name,
-       sale_price_kopecks, image_url, publish, product_type)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       sale_price_kopecks, image_url, publish, product_type, sku)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   items.forEach((i, idx) =>
     stmt.run(
@@ -202,6 +206,7 @@ function insertItems(db: DB, receiptId: number, items: ReceiptItemInput[]) {
       i.imageUrl,
       i.publish ? 1 : 0,
       i.productType ?? 'game',
+      i.sku || null,
     ),
   );
 }
@@ -354,12 +359,13 @@ function productBrief(db: DB, id: number | null): ProductBrief | null {
   if (id === null) return null;
   const r = db
     .prepare(
-      `SELECT id, title, platform, generation, stock, price_kopecks, purchase_price_kopecks, image_url, is_active
+      `SELECT id, sku, title, platform, generation, stock, price_kopecks, purchase_price_kopecks, image_url, is_active
        FROM products WHERE id = ? AND deleted_at IS NULL`,
     )
     .get(id) as
     | {
         id: number;
+        sku: string;
         title: string;
         platform: Platform;
         generation: Generation | null;
@@ -374,6 +380,7 @@ function productBrief(db: DB, id: number | null): ProductBrief | null {
   return {
     id: r.id,
     title: r.title,
+    sku: r.sku,
     platform: r.platform,
     generation: r.generation,
     stock: r.stock,
@@ -423,6 +430,7 @@ export function getReceipt(db: DB, id: number) {
       position: i.position,
       rawText: i.raw_text,
       productType: i.product_type,
+      sku: i.sku,
       sourceTitle: i.source_title,
       title: i.title,
       quantity: i.quantity,
@@ -560,10 +568,12 @@ export function applyReceipt(db: DB, id: number, actor: string): ApplyResult {
            WHERE id = ?`,
         ).run(i.quantity, cost, i.sale_price_kopecks || null, i.image_url, i.product_id);
         productId = i.product_id!;
+        if (i.sku) setProductSku(db, productId, i.sku);
         result.restocked++;
       } else {
         const publish = i.publish === 1;
         const created = createProduct(db, {
+          sku: i.sku ?? undefined,
           title: i.title,
           productType: i.product_type,
           platform: i.platform!,

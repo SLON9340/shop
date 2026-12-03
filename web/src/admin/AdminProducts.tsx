@@ -166,6 +166,7 @@ function AdminProductRow({ product, threshold, onSaved }: { product: AdminProduc
         <Link to={`/admin/products/${product.id}`} className="cart-row-title">
           {product.title}
         </Link>
+        <div className="muted small">Артикул {product.sku}</div>
         <div className="badges">
           <span className="badge">{platformLabel(product)}</span>
           {!product.isActive && <span className="badge badge-muted">Скрыт</span>}

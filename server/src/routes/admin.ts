@@ -76,11 +76,17 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
     ) WHERE (?='' OR actor=?) AND (?='' OR date(at,'+3 hours')=?) AND (?='' OR instr(action || ' ' || detail,?)>0) ORDER BY at DESC LIMIT 50 OFFSET ?`).all(actor,actor,date,date,query,query,offset);
     return {entries};
   });
-  app.get('/api/admin/promotions',async req => {admin(req); return {offers:db.prepare('SELECT * FROM promotions ORDER BY id DESC').all()};});
+  app.get('/api/admin/promotions',async req => {admin(req); return {offers:db.prepare('SELECT p.*, t.sku FROM promotions p LEFT JOIN products t ON t.id=p.product_id ORDER BY p.id DESC').all()};});
   app.post('/api/admin/promotions',async req => {
     const actor=admin(req), p=promotionSchema.parse(req.body);
     return db.transaction(()=>{
       if(p.code && db.prepare('SELECT 1 FROM promotions WHERE code=?').get(p.code)) throw new HttpError(409,'DUPLICATE','Такой промокод уже существует');
+      if (p.sku) {
+        const product = db.prepare('SELECT id FROM products WHERE sku=? AND deleted_at IS NULL').get(p.sku) as { id: number } | undefined;
+        if (!product) throw new HttpError(400, 'PRODUCT', 'Товар с артикулом ' + p.sku + ' не найден');
+        if (p.product_id && p.product_id !== product.id) throw new HttpError(400, 'PRODUCT', 'Артикул и ID относятся к разным товарам');
+        p.product_id = product.id;
+      }
       if(p.product_id && !getAdminProduct(db,p.product_id)) throw new HttpError(400,'PRODUCT','Товар не найден');
       const id=Number(db.prepare(`INSERT INTO promotions(title,code,kind,amount,expires,minimum,max_uses,per_user,product_id,category,system)
         VALUES(@title,@code,@kind,@amount,@expires,@minimum,@max_uses,@per_user,@product_id,@category,@system)`).run(p).lastInsertRowid);

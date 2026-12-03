@@ -1,6 +1,7 @@
 import type { DB } from '../db.js';
 import { escapeLike, normalizeSearch } from '../db.js';
 import { HttpError } from '../errors.js';
+import { setProductSku } from './sku.js';
 import { smartSearch } from './search.js';
 
 import type { ProductType } from './productTypes.js';
@@ -10,6 +11,7 @@ export type Generation = 'PS3' | 'PS4' | 'PS5';
 export type Condition = 'new' | 'used';
 
 export interface ProductRow {
+  sku: string;
   console_details: string;
   product_type: ProductType;
   id: number;
@@ -42,6 +44,7 @@ function newCutoff(days: number): string {
 
 type ConsoleDetails = { model:string; storage:string; kit:string; defects:string; warranty:string; photos:string[] };
 export interface ProductDto {
+  sku: string;
   consoleDetails?: Partial<ConsoleDetails>;
   productType: ProductType;
   id: number;
@@ -74,6 +77,7 @@ export function toProductDto(r: ProductRow, newDays = DEFAULT_NEW_ARRIVAL_DAYS):
     ...(r.product_type === 'console' && {consoleDetails: JSON.parse(r.console_details)}),
     productType: r.product_type,
     id: r.id,
+    sku: r.sku,
     title: r.title,
     platform: r.platform,
     generation: r.generation,
@@ -99,7 +103,7 @@ export function toAdminProductDto(r: ProductRow, newDays = DEFAULT_NEW_ARRIVAL_D
   };
 }
 
-const SELECT = `SELECT p.console_details, p.product_type, p.id, p.title, p.platform, p.generation, p.genre_id, g.name AS genre_name, p.condition,
+const SELECT = `SELECT p.sku, p.console_details, p.product_type, p.id, p.title, p.platform, p.generation, p.genre_id, g.name AS genre_name, p.condition,
   p.price_kopecks, p.stock, p.description, p.image_url, p.is_active, p.is_demo, p.updated_at, p.purchase_price_kopecks,
   p.arrived_at, p.search_keywords
   FROM products p LEFT JOIN genres g ON g.id = p.genre_id`;
@@ -189,7 +193,7 @@ function queryProducts(db: DB, f: ProductFilter): ProductRow[] {
   // Поиск: отбор и ранжирование в коде (опечатки, транслит, раскладка). Каталог небольшой — это быстро.
   const rows = db.prepare(`${SELECT} WHERE ${where.join(' AND ')}`).all(...args) as ProductRow[];
   const platformWords = (r: ProductRow) => (r.platform === 'switch' ? 'Nintendo Switch 2' : `playstation ${r.generation ?? ''}`);
-  const found = smartSearch(rows, q, (r) => [r.title, r.search_keywords, r.genre_name ?? '', platformWords(r)]);
+  const found = smartSearch(rows, q, (r) => [r.title, r.sku, r.search_keywords, r.genre_name ?? '', platformWords(r)]);
   const cmp = compareRows(sort);
   found.sort((a, b) => {
     if (sort === 'default') {
@@ -245,6 +249,7 @@ export function upsertGenre(db: DB, name: string): number {
 }
 
 export interface ProductInput {
+  sku?: string;
   consoleDetails?: ConsoleDetails;
   productType?: ProductType;
   title: string;
@@ -291,6 +296,7 @@ export function createProduct(db: DB, input: ProductInput): AdminProductDto {
         input.searchKeywords ?? '',
       );
     if (input.consoleDetails) db.prepare('UPDATE products SET console_details=? WHERE id=?').run(JSON.stringify(input.consoleDetails), info.lastInsertRowid);
+    setProductSku(db, Number(info.lastInsertRowid), input.sku);
     return getAdminProduct(db, Number(info.lastInsertRowid))!;
   })();
 }
@@ -327,6 +333,7 @@ export function updateProduct(db: DB, id: number, input: ProductInput): AdminPro
       );
     if (info.changes === 0) throw new HttpError(404, 'NOT_FOUND', 'Товар не найден');
     if (input.consoleDetails) db.prepare('UPDATE products SET console_details=? WHERE id=?').run(JSON.stringify(input.consoleDetails), id);
+    setProductSku(db, id, input.sku);
     return getAdminProduct(db, id)!;
   })();
 }

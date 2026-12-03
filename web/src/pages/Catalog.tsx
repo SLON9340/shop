@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ProductTypeSelect } from '../components/ProductTypeSelect';
 import { productLabels, type ProductType } from '../productTypes';
+import { useCatalogRefresh } from '../useCatalogRefresh';
 import { api } from '../api';
 import { useCart } from '../cart';
 import { BottomAction } from '../components/BottomAction';
@@ -82,10 +83,9 @@ export function Catalog() {
   const maxK = max ? parseRubToKopecks(max) : null;
   const priceError = (min && minK === null) || (max && maxK === null) ? 'Цена — число, например 1500' : null;
 
-  const load = useCallback(() => {
+  const load = useCallback((background = false) => {
     const request = ++latest.current;
-    setError(null);
-    setProducts(null);
+    if (!background) { setError(null); setProducts(null); }
     api<{ products: Product[] }>('/api/products', {
       query: {
         q,
@@ -99,20 +99,28 @@ export function Catalog() {
         sort: sort === 'default' ? '' : sort,
       },
     })
-      .then((r) => { if (request === latest.current) setProducts(r.products); })
-      .catch((e: Error) => { if (request === latest.current) setError(e.message); });
+      .then((r) => { if (request === latest.current) { setProducts(r.products); setError(null); } })
+      .catch((e: Error) => { if (!background && request === latest.current) setError(e.message); });
   }, [q, platform, generation, productType, genreId, inStock, minK, maxK, newOnly, sort]);
 
   useEffect(() => {
     load();
     return () => { latest.current++; };
   }, [load]);
+  useCatalogRefresh(useCallback(() => load(true), [load]));
   // Лента «Новые поступления» на главной.
-  useEffect(() => {
+  const arrivalsRequest = useRef(0);
+  const loadArrivals = useCallback(() => {
+    const request = ++arrivalsRequest.current;
     api<{ products: Product[] }>('/api/products', { query: { newOnly: 'true', inStock: 'true', sort: 'new' } })
-      .then((r) => setArrivals(r.products.slice(0, 12)))
-      .catch(() => setArrivals([]));
+      .then(r => { if (request === arrivalsRequest.current) setArrivals(r.products.slice(0, 12)); })
+      .catch(() => { /* Лента поступлений необязательна для просмотра каталога. */ });
   }, []);
+  useEffect(() => {
+    loadArrivals();
+    return () => { arrivalsRequest.current++; };
+  }, [loadArrivals]);
+  useCatalogRefresh(loadArrivals);
   useEffect(() => {
     api<{ genres: { id: number; name: string }[] }>('/api/genres')
       .then((r) => setGenres(r.genres))
@@ -285,7 +293,7 @@ export function Catalog() {
       )}
 
       {error ? (
-        <ErrorBox message={error} onRetry={load} />
+        <ErrorBox message={error} onRetry={() => load()} />
       ) : !products ? (
         <Loading text="Загружаем каталог…" />
       ) : products.length === 0 ? (

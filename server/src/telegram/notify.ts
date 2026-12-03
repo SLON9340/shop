@@ -64,7 +64,7 @@ export interface OrderNotification {
   items: { title: string; quantity: number; unitPriceKopecks: number }[];
 }
 
-export function formatOrderMessage(o: OrderNotification, appUrl: string | null): string {
+export function formatOrderMessage(o: OrderNotification): string {
   const lines = [
     `🆕 <b>Новый заказ №${o.id}</b>`,
     '',
@@ -80,6 +80,5 @@ export function formatOrderMessage(o: OrderNotification, appUrl: string | null):
   if (o.deliveryAddress) lines.push(`<b>Адрес:</b> ${escapeHtml(o.deliveryAddress)}`);
   if (o.comment) lines.push(`<b>Комментарий:</b> ${escapeHtml(o.comment)}`);
   lines.push('', 'Статус: новый — требуется подтверждение продавца.', 'Покупателю предложено написать вам в личные сообщения для оплаты.');
-  if (appUrl) lines.push(`Админка: ${escapeHtml(appUrl.replace(/\/$/, ''))}/admin/orders/${o.id}`);
   return lines.join('\n');
 }
