@@ -55,7 +55,7 @@ export function Layout() {
           </button>
         )}
         <Link to={isAdmin ? '/admin' : '/'} className="topbar-title">
-          {isAdmin ? 'Управление магазином' : <img className="brand-logo" src="/opengamer-brand.jpg" alt={config?.shopName ?? 'OPENGAMER'} />}
+          {isAdmin ? 'Управление магазином' : <img className="brand-logo" src="/opengamer-brand.png" alt={config?.shopName ?? 'OPENGAMER'} />}
         </Link>
         {!isAdmin && inTelegram && <Link className="cart-link" to="/favorites" aria-label="Избранное">♡</Link>}
         {!isAdmin && (
