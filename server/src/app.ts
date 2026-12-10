@@ -1,3 +1,4 @@
+import { retryOrderAlerts } from './telegram/orderAlerts.js';
 import { storeExtras, notifyWatches } from './services/storeExtras.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -70,6 +71,14 @@ export async function buildApp(opts: {
     return reply.code(500).send({ error: { code: 'INTERNAL', message: 'Внутренняя ошибка сервера' } });
   });
 
+  let alerts: Promise<void> | undefined;
+  const retry=()=>{
+    if (!alerts) alerts=retryOrderAlerts(ctx,app.log).catch(err=>app.log.error({err},'Ошибка очереди уведомлений')).finally(()=>{alerts=undefined;});
+  };
+  const alertTimer=setInterval(retry,15000);
+  alertTimer.unref();
+  app.addHook('onReady',async()=>{retry();});
+  app.addHook('onClose',async()=>{clearInterval(alertTimer);await alerts;});
   storeExtras(app,ctx);
   let running: Promise<void> | undefined;
   const timer = setInterval(() => {

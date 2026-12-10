@@ -11,6 +11,7 @@ export function AdminOrderDetail() {
   const { id } = useParams();
   const [data, setData] = useState<{ order: AdminOrder; allowedTransitions: OrderStatus[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [alertStatus,setAlertStatus]=useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -61,6 +62,15 @@ export function AdminOrderDetail() {
           <span className={`status status-${order.status}`}>{STATUS_LABEL[order.status]}</span>
         </div>
         <div className="muted small">Создан {formatDate(order.createdAt)}</div>
+        <button className="btn btn-secondary" disabled={busy} onClick={async()=>{
+          setBusy(true);
+          try {
+            const result=await api<{sent:boolean}>('/api/admin/orders/'+order.id+'/group-alert',{method:'POST'});
+            setAlertStatus(result.sent?'Telegram подтвердил отправку в группу':'Уведомление в очереди на отправку');
+          } catch(e) {setAlertStatus((e as Error).message);}
+          finally {setBusy(false);}
+        }}>Отправить уведомление в группу</button>
+        {alertStatus && <p role="status">{alertStatus}</p>}
         <dl className="specs">
           <dt>Имя</dt>
           <dd>{order.customerName}</dd>

@@ -5,12 +5,12 @@ import { HttpError } from '../errors.js';
 import { checkCart, createOrder, listOrdersForUser, upsertTelegramUser } from '../services/orders.js';
 import { catalogPrices } from '../services/promotions.js';
 import { getProduct, listGenres, listProducts } from '../services/products.js';
-import { notifyCustomer } from '../telegram/customerNotify.js';
-import { formatOrderMessage } from '../telegram/notify.js';
+import { announceOrder, chatCheckoutRoutes } from '../telegram/chatCheckout.js';
 import { cartCheckSchema, createOrderSchema, idParamSchema, productQuerySchema } from '../validation.js';
 
 export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
-  const { db, config, notifier, telegram } = ctx;
+  const { db, config } = ctx;
+  chatCheckoutRoutes(app,ctx);
   const orderLimiter = new RateLimiter(10, 10 * 60 * 1000);
 
   /** Публичные настройки магазина. Секретов здесь нет. */
@@ -110,26 +110,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
       userId,
     );
 
-    if (created) {
-      // Не ждём Telegram: заказ уже сохранён, уведомление — лучшее усилие.
-      void notifier.send(
-        formatOrderMessage(
-          {
-            id: order.id,
-            customerName: order.customerName,
-            contact: order.contact,
-            deliveryMethod: order.deliveryMethod,
-            deliveryAddress: order.deliveryAddress,
-            comment: order.comment,
-            totalKopecks: order.totalKopecks,
-            telegramUsername: user?.username ?? null,
-            telegramId: user?.id ?? null,
-            items: order.items.map((i) => ({ title: i.title, quantity: i.quantity, unitPriceKopecks: i.unitPriceKopecks })),
-          },
-        ), order.id,
-      );
-      void notifyCustomer(telegram, config, order, 'new', req.log);
-    }
+    if (created) announceOrder(ctx,order,req.log);
     reply.code(created ? 201 : 200);
     return { order: publicOrder(order) };
   });

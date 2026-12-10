@@ -19,34 +19,23 @@ export function createTelegramNotifier(
   chatId: string | null,
   log: FastifyBaseLogger,
 ): Notifier {
-  if (!botToken || !chatId) {
-    return {
-      async send(text) {
-        log.info({ notification: text }, 'Уведомление не отправлено: не заданы TELEGRAM_BOT_TOKEN/OWNER_CHAT_ID');
-      },
-    };
-  }
   return {
     async send(text, orderId) {
-      try {
-        const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: chatId,
-            ...(orderId && {reply_markup:{inline_keyboard:[[{text:'Взять заказ',callback_data:'claim:'+orderId}]]}}),
-            text,
-            parse_mode: 'HTML',
-            link_preview_options: { is_disabled: true },
-          }),
-          signal: AbortSignal.timeout(10_000),
-        });
-        if (!res.ok) {
-          // Токен в лог не пишем.
-          log.warn({ status: res.status, body: (await res.text()).slice(0, 500) }, 'Telegram sendMessage вернул ошибку');
-        }
-      } catch (err) {
-        log.warn({ err: (err as Error).message }, 'Не удалось отправить уведомление в Telegram');
+      if (!botToken || !chatId) throw new Error('Проверьте TELEGRAM_BOT_TOKEN и OWNER_CHAT_ID');
+      const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId, text, parse_mode: 'HTML',
+          ...(orderId && {reply_markup:{inline_keyboard:[[{text:'Взять заказ',callback_data:'claim:'+orderId}]]}}),
+          link_preview_options: { is_disabled: true },
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const response = await res.json() as {ok?: boolean; description?: string};
+      if (!res.ok || response.ok !== true) {
+        log.warn({orderId, status:res.status, description:response.description}, 'Telegram отклонил уведомление группы');
+        throw new Error('Telegram отклонил уведомление группы');
       }
     },
   };

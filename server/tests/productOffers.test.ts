@@ -47,7 +47,7 @@ it('sends one new-order message to the configured Telegram group without an admi
   const { db, config, product, app: fixture } = await makeApp({OWNER_CHAT_ID:'-1001234567890', APP_URL:'https://example.com'});
   const p = product('Игра', 3);
   const app = await buildApp({db, config, logger:false, telegram:null});
-  const send = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
+  const send = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"ok":true}'));
   try {
     const payload = orderBody([{productId:p.id,quantity:1}]);
     const submit = () => app.inject({method:'POST',url:'/api/orders',payload});

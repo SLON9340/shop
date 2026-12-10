@@ -31,6 +31,7 @@ export function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   // Один ключ на попытку оформления: повторное нажатие не создаст второй заказ.
   const requestId = useRef(uuid());
+  const handoff = useRef({signature:'', id:'', at:0});
   const formRef = useRef<HTMLFormElement>(null);
 
   if (cart.items.length === 0) {
@@ -43,7 +44,8 @@ export function CheckoutPage() {
     );
   }
 
-  const anonymousBlocked = !inTelegram && config && !config.allowAnonymousOrders;
+  const viaChat = !inTelegram && Boolean(config?.telegramEnabled);
+  const anonymousBlocked = !viaChat && !inTelegram && config && !config.allowAnonymousOrders;
 
   function validate(): boolean {
     const e: Partial<Record<Fields, string>> = {};
@@ -66,8 +68,7 @@ export function CheckoutPage() {
     try {
       // Telegram спросит разрешение один раз; без него бот не сможет написать о статусе заказа.
       const notifyStatus = notify && inTelegram ? await ensureWriteAccess() : false;
-      const { order } = await api<{ order: PublicOrder }>('/api/orders', {
-        body: {
+      const body = {
           clientRequestId: requestId.current,
           items: cart.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
           customerName: name,
@@ -77,8 +78,17 @@ export function CheckoutPage() {
           comment,
           notifyStatus, promoCode,
           expectedTotalKopecks: check?.totalKopecks,
-        },
-      });
+      };
+      if (viaChat) {
+        const signature=JSON.stringify(body);
+        if (signature!==handoff.current.signature || Date.now()-handoff.current.at>=1800000) {
+          handoff.current={signature,id:uuid(),at:Date.now()};
+        }
+        const {url}=await api<{url:string}>('/api/chat-checkout',{body:{...body,clientRequestId:handoff.current.id}});
+        window.location.assign(url);
+        return;
+      }
+      const {order}=await api<{order:PublicOrder}>('/api/orders',{body});
       haptic('success');
       cart.clear();
       navigate('/order/done', { replace: true, state: { order } });
@@ -187,7 +197,8 @@ export function CheckoutPage() {
           </div>
         )}
         {anonymousBlocked && <div className="notice notice-warning">Оформить заказ можно только из Telegram.</div>}
-        {config?.sellerUsername && (
+        {viaChat && <p>Проверьте корзину и подтвердите заказ в чате бота. Бот пришлёт номер заказа и контакт продавца для оплаты.</p>}
+        {!viaChat && config?.sellerUsername && (
           <div className="notice notice-info">
             После отправки заказа вы перейдёте в Telegram к администратору магазина <b>@{config.sellerUsername}</b> для оплаты.
           </div>
@@ -200,7 +211,7 @@ export function CheckoutPage() {
       </form>
 
       <BottomAction
-        text={check ? `Отправить заказ · ${formatRub(check.totalKopecks)}` : 'Отправить заказ'}
+        text={viaChat ? 'Отправить корзину боту' : check ? `Отправить заказ · ${formatRub(check.totalKopecks)}` : 'Отправить заказ'}
         onClick={() => void submit()}
         disabled={!check || !check.ok || Boolean(anonymousBlocked)}
         loading={submitting || (checking && !check)}

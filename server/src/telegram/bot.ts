@@ -1,3 +1,4 @@
+import { chatCheckout } from './chatCheckout.js';
 import crypto from 'node:crypto';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import type { AppContext } from '../app.js';
@@ -197,6 +198,12 @@ export async function telegramWebhookRoutes(app: FastifyInstance, ctx: AppContex
     if (!update || typeof update.update_id !== 'number') return { ok: true };
     const callback = (req.body as {callback_query?: {id:string;data?:string;from:{id:number;first_name:string};message?:{chat:{id:number};message_id:number}}}).callback_query;
     if (callback) {
+      const buy=/^buy:([A-Za-z0-9_-]{32}):(\d+)$/.exec(callback.data??'');
+      if (buy && callback.message?.chat.id===callback.from.id) {
+        await api.call('answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>{});
+        await chatCheckout(ctx,api,callback.from,buy[1]!,Number(buy[2]),req.log);
+        return {ok:true};
+      }
       const match = /^claim:(\d+)$/.exec(callback.data ?? '');
       const msg = callback.message;
       let text = 'Доступно администраторам группы';
@@ -209,6 +216,12 @@ export async function telegramWebhookRoutes(app: FastifyInstance, ctx: AppContex
         await api.call('editMessageReplyMarkup',{chat_id:msg.chat.id,message_id:msg.message_id,reply_markup:{inline_keyboard:[[{text,callback_data:'owner:'+id}]]}}).catch(()=>{});
       } else if (callback.data?.startsWith('owner:')) text='Ответственный указан в сообщении';
       await api.call('answerCallbackQuery',{callback_query_id:callback.id,text});
+      return {ok:true};
+    }
+    const start=/^\/start(?:@\w+)? cart_([A-Za-z0-9_-]{32})$/.exec(update.message?.text??'');
+    const msg=update.message;
+    if (start && msg?.from && msg.chat.type==='private' && msg.chat.id===msg.from.id) {
+      await chatCheckout(ctx,api,msg.from,start[1]!,null,req.log);
       return {ok:true};
     }
     // Telegram повторяет доставку, если ответ задержался: одно обновление обрабатываем один раз.

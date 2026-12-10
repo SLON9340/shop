@@ -1,3 +1,4 @@
+import { deliverOrderAlert } from '../telegram/orderAlerts.js';
 import { z } from 'zod';
 import { promotionSchema, activity } from '../services/promotions.js';
 import crypto from 'node:crypto';
@@ -213,6 +214,15 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
     return { order, allowedTransitions: STATUS_TRANSITIONS[order.status] };
   });
 
+  app.post('/api/admin/orders/:id/group-alert', async req=>{
+    admin(req);
+    const {id}=idParamSchema.parse(req.params);
+    if (!getOrder(db,id)) throw new HttpError(404,'ORDER','Заказ не найден');
+    db.prepare('INSERT OR IGNORE INTO order_alerts(order_id) VALUES(?)').run(id);
+    await deliverOrderAlert(ctx,id,req.log);
+    const row=db.prepare('SELECT sent FROM order_alerts WHERE order_id=?').get(id) as {sent:number};
+    return {sent:Boolean(row.sent)};
+  });
   app.post('/api/admin/orders/:id/status', async (req) => {
     const actor = admin(req);
     const { id } = idParamSchema.parse(req.params);
