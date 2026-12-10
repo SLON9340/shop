@@ -150,7 +150,7 @@ export function matchProduct(
   const alias = db
     .prepare(
       `SELECT a.product_id FROM product_aliases a JOIN products p ON p.id = a.product_id
-       WHERE a.alias = ? AND p.deleted_at IS NULL AND p.product_type = ? AND p.condition = ?
+       WHERE a.alias = ? AND p.deleted_at IS NULL AND p.original_price_kopecks IS NULL AND p.product_type = ? AND p.condition = ?
          AND (? IS NULL OR (p.platform = ? AND p.generation IS ?))`,
     )
     .get(aliasKey(title), productType, condition, platform, platform, generation) as { product_id: number } | undefined;
@@ -172,7 +172,7 @@ export function matchProduct(
 
 function loadCandidates(db: DB): Candidate[] {
   return db
-    .prepare('SELECT id, title, platform, generation, product_type, condition FROM products WHERE deleted_at IS NULL')
+    .prepare('SELECT id, title, platform, generation, product_type, condition FROM products WHERE deleted_at IS NULL AND original_price_kopecks IS NULL')
     .all() as Candidate[];
 }
 
@@ -220,7 +220,7 @@ export function itemsFromParsed(db: DB, parsed: ParsedInvoice, mode: PhotoMode =
     const serialKey = mode === 'stack' && spineSerialAlias(p.rawText);
     const previous = serialKey && db.prepare(
       `SELECT p.id, p.title FROM product_aliases a JOIN products p ON p.id = a.product_id
-       WHERE a.alias = ? AND p.deleted_at IS NULL AND p.product_type = 'game' AND p.platform = ? AND p.generation = ? AND p.condition = ?`,
+       WHERE a.alias = ? AND p.deleted_at IS NULL AND p.original_price_kopecks IS NULL AND p.product_type = 'game' AND p.platform = ? AND p.generation = ? AND p.condition = ?`,
     ).get(serialKey, p.platform, p.generation, p.condition) as { id: number; title: string } | undefined;
     const confirmed = previous && corroboratesTitle(p.title, previous.title) ? previous : undefined;
     const unknownSwitch = !platform && /\bswitch\b/i.test(p.title + ' ' + p.rawText);

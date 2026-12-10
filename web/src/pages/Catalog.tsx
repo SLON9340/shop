@@ -22,7 +22,7 @@ const SORT_LABEL: Record<ProductSort, string> = {
   new: 'Сначала новые поступления',
 };
 
-export function Catalog() {
+export function Catalog({ clearance = false }: { clearance?: boolean }) {
   const { config, me } = useShop();
   const cart = useCart();
   type Offer = {title:string;kind:string;amount:number;expires:string;minimum:number;category:ProductType|null;system:string|null;product:string|null;per_user:number|null};
@@ -91,6 +91,7 @@ export function Catalog() {
         q,
         platform,
         generation: platform === 'playstation' ? generation : '',
+        clearance: clearance ? 'true' : '',
         productType, genreId,
         inStock: inStock ? 'true' : '',
         minPrice: minK ?? undefined,
@@ -101,7 +102,7 @@ export function Catalog() {
     })
       .then((r) => { if (request === latest.current) { setProducts(r.products); setError(null); } })
       .catch((e: Error) => { if (!background && request === latest.current) setError(e.message); });
-  }, [q, platform, generation, productType, genreId, inStock, minK, maxK, newOnly, sort]);
+  }, [clearance, q, platform, generation, productType, genreId, inStock, minK, maxK, newOnly, sort]);
 
   useEffect(() => {
     load();
@@ -111,11 +112,12 @@ export function Catalog() {
   // Лента «Новые поступления» на главной.
   const arrivalsRequest = useRef(0);
   const loadArrivals = useCallback(() => {
+    if (clearance) return;
     const request = ++arrivalsRequest.current;
     api<{ products: Product[] }>('/api/products', { query: { newOnly: 'true', inStock: 'true', sort: 'new' } })
       .then(r => { if (request === arrivalsRequest.current) setArrivals(r.products.slice(0, 12)); })
       .catch(() => { /* Лента поступлений необязательна для просмотра каталога. */ });
-  }, []);
+  }, [clearance]);
   useEffect(() => {
     loadArrivals();
     return () => { arrivalsRequest.current++; };
@@ -137,11 +139,12 @@ export function Catalog() {
 
   return (
     <div className="page">
+      {clearance ? <section className="card"><Link to="/">← Каталог</Link><h1>Уценка</h1><p>Товары со скидкой из-за состояния упаковки или самого товара. Подробности и фотографии — в карточке.</p></section> : <>
       <section className="hero card winter-hero">
         <div className="winter-banner"><h1>С Новым<br />годом!</h1></div>
         <p className="muted">{config?.shopDescription}</p>
         <div className="hero-actions">
-          {inTelegram && <Link className="btn btn-secondary btn-sm" to="/favorites">♡ Избранное</Link>}
+          <Link className="btn btn-secondary btn-sm" to="/clearance">Уценка</Link>
           {config?.sellerUsername && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => openSellerChat(config.sellerUsername)}>
               💬 Написать продавцу
@@ -174,6 +177,7 @@ export function Catalog() {
           o.minimum>0 && 'заказ от '+formatRub(o.minimum),o.per_user && 'на покупателя: '+o.per_user].filter(Boolean).join(' · ') || 'На весь каталог'}</p>
         <small>До {new Date(o.expires).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} МСК</small>
       </article>)}
+      </>}
       <div className="search">
         <input
           type="search"
@@ -296,8 +300,8 @@ export function Catalog() {
       ) : !products ? (
         <Loading text="Загружаем каталог…" />
       ) : products.length === 0 ? (
-        <Empty icon="🔍" title="Ничего не найдено">
-          <p className="muted">Попробуйте изменить запрос или фильтры.</p>
+        <Empty icon="🔍" title={clearance && !anyFilter ? 'Пока нет товаров с уценкой' : 'Ничего не найдено'}>
+          {clearance && !anyFilter ? <Link to="/">Перейти в каталог</Link> : <p className="muted">Попробуйте изменить запрос или фильтры.</p>}
         </Empty>
       ) : (
         <>

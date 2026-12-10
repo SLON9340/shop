@@ -13,6 +13,8 @@ import { isPlayStationService, type ProductType } from '../productTypes';
 
 interface FormState {
   productType: ProductType;
+  clearance: boolean;
+  originalPrice: string;
   sku: string;
   title: string;
   platform: Platform;
@@ -29,6 +31,8 @@ interface FormState {
 }
 
 const EMPTY: FormState = {
+  clearance: false,
+  originalPrice: '',
   sku: '',
   title: '',
   productType: 'game',
@@ -69,6 +73,8 @@ export function AdminProductForm() {
         setIsDemo(p.isDemo);
         setDetails({model:"",storage:"",kit:"",defects:"",warranty:"",photos:[],...p.consoleDetails});
         setForm({
+          clearance: p.originalPriceKopecks != null,
+          originalPrice: p.originalPriceKopecks ? kopecksToInput(p.originalPriceKopecks) : '',
           sku: p.sku,
           title: p.title,
           productType: p.productType,
@@ -117,6 +123,11 @@ export function AdminProductForm() {
     if (priceKopecks === null) errs.priceKopecks = 'Цена в рублях, например 2990 или 2990,50';
     if (stock === null) errs.stock = 'Целое число от 0';
     if (form.platform === 'playstation' && !form.generation && ['game', 'console'].includes(form.productType)) errs.generation = 'Выберите поколение';
+    const originalPriceKopecks = form.clearance ? parseRubToKopecks(form.originalPrice) : null;
+    if (form.clearance) {
+      if (!originalPriceKopecks || originalPriceKopecks <= (priceKopecks ?? 0)) errs.originalPriceKopecks = 'Укажите цену выше цены продажи';
+      if (!details.defects.trim()) errs.defects = 'Опишите причину уценки';
+    }
     setErrors(errs);
     if (Object.keys(errs).length) return;
 
@@ -125,7 +136,8 @@ export function AdminProductForm() {
     const body = {
       sku: form.sku.trim(),
       title: form.title,
-      consoleDetails: form.productType==='console' ? details : undefined,
+      originalPriceKopecks,
+      consoleDetails: form.productType === 'console' || form.clearance ? details : undefined,
       productType: form.productType,
       platform: form.platform,
       generation: form.platform === 'playstation' ? form.generation || null : null,
@@ -168,8 +180,14 @@ export function AdminProductForm() {
       <h1 className="page-title">{isNew ? 'Новый товар' : 'Редактирование'}</h1>
       {isDemo && <div className="notice notice-warning">Это тестовый товар. Замените данные реальными или удалите его.</div>}
 
-      {form.productType==='console' && <fieldset className="field"><legend>Этот экземпляр консоли</legend>
-        {([['model','Модель и ревизия'],['storage','Накопитель'],['kit','Комплектация'],['defects','Следы использования и дефекты'],['warranty','Гарантия']] as const).map(([k,label])=><label className="field" key={k}>{label}<input className="input" value={details[k]} onChange={e=>setDetails({...details,[k]:e.target.value})}/></label>)}
+      <label className="check"><input type="checkbox" checked={form.clearance} onChange={e => set('clearance', e.target.checked)} />Разместить в разделе «Уценка»</label>
+      {form.clearance && <label className="field">Цена до уценки, ₽
+        <input className="input" inputMode="decimal" value={form.originalPrice} onChange={e => set('originalPrice', e.target.value)} />
+        {errors.originalPriceKopecks && <span className="field-error">{errors.originalPriceKopecks}</span>}
+      </label>}
+      {(form.productType === 'console' || form.clearance) && <fieldset className="field"><legend>{form.clearance ? 'Состояние уценённого товара' : 'Этот экземпляр консоли'}</legend>
+        {([['model','Модель и ревизия'],['storage','Накопитель'],['kit','Комплектация'],['defects','Следы использования и дефекты'],['warranty','Гарантия']] as const).filter(([k]) => form.productType === 'console' || k === 'defects').map(([k,label])=><label className="field" key={k}>{label}<input className="input" value={details[k]} onChange={e=>setDetails({...details,[k]:e.target.value})}/></label>)}
+        {errors.defects && <span className="field-error">{errors.defects}</span>}
         <label>Фотографии экземпляра (до 10)<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={uploading} onChange={async e=>{
           const files=Array.from(e.target.files ?? []); e.target.value='';
           if(files.length+details.photos.length>10){setFormError('Можно добавить до 10 фотографий');return;}
@@ -274,7 +292,7 @@ export function AdminProductForm() {
             <input className="input" value={form.imageUrl} onChange={(e) => set('imageUrl', e.target.value)} placeholder="https://… или загрузите файл" aria-label="URL обложки" />
             <label className="btn btn-secondary btn-sm file-btn">
               {uploading ? 'Загрузка…' : 'Загрузить файл (JPEG/PNG/WebP, до 5 МБ)'}
-              <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+              <input type="file" disabled={uploading} accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
             </label>
           </div>
         </div>

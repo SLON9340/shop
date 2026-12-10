@@ -12,6 +12,7 @@ export type Condition = 'new' | 'used';
 
 export interface ProductRow {
   sku: string;
+  original_price_kopecks: number | null;
   console_details: string;
   product_type: ProductType;
   id: number;
@@ -45,6 +46,7 @@ function newCutoff(days: number): string {
 type ConsoleDetails = { model:string; storage:string; kit:string; defects:string; warranty:string; photos:string[] };
 export interface ProductDto {
   sku: string;
+  originalPriceKopecks?: number;
   consoleDetails?: Partial<ConsoleDetails>;
   productType: ProductType;
   id: number;
@@ -74,7 +76,8 @@ export interface AdminProductDto extends ProductDto {
 /** Публичное представление товара: только явно перечисленные поля, без закупочной цены. */
 export function toProductDto(r: ProductRow, newDays = DEFAULT_NEW_ARRIVAL_DAYS): ProductDto {
   return {
-    ...(r.product_type === 'console' && {consoleDetails: JSON.parse(r.console_details)}),
+    ...(r.original_price_kopecks != null && {originalPriceKopecks: r.original_price_kopecks}),
+    ...((r.product_type === 'console' || r.original_price_kopecks != null) && {consoleDetails: JSON.parse(r.console_details)}),
     productType: r.product_type,
     id: r.id,
     sku: r.sku,
@@ -103,7 +106,7 @@ export function toAdminProductDto(r: ProductRow, newDays = DEFAULT_NEW_ARRIVAL_D
   };
 }
 
-const SELECT = `SELECT p.sku, p.console_details, p.product_type, p.id, p.title, p.platform, p.generation, p.genre_id, g.name AS genre_name, p.condition,
+const SELECT = `SELECT p.original_price_kopecks, p.sku, p.console_details, p.product_type, p.id, p.title, p.platform, p.generation, p.genre_id, g.name AS genre_name, p.condition,
   p.price_kopecks, p.stock, p.description, p.image_url, p.is_active, p.is_demo, p.updated_at, p.purchase_price_kopecks,
   p.arrived_at, p.search_keywords
   FROM products p LEFT JOIN genres g ON g.id = p.genre_id`;
@@ -120,6 +123,7 @@ export interface ProductFilter {
   includeInactive?: boolean;
   lowStockMax?: number;
   /** Только поступившие за последние newDays дней. */
+  clearance?: boolean;
   newOnly?: boolean;
   newDays?: number;
   sort?: ProductSort;
@@ -180,6 +184,7 @@ function queryProducts(db: DB, f: ProductFilter): ProductRow[] {
     where.push('p.stock <= ?');
     args.push(f.lowStockMax);
   }
+  if (f.clearance) where.push('p.original_price_kopecks IS NOT NULL');
   if (f.newOnly) {
     where.push('p.arrived_at >= ?');
     args.push(newCutoff(f.newDays ?? DEFAULT_NEW_ARRIVAL_DAYS));
@@ -250,6 +255,7 @@ export function upsertGenre(db: DB, name: string): number {
 
 export interface ProductInput {
   sku?: string;
+  originalPriceKopecks?: number | null;
   consoleDetails?: ConsoleDetails;
   productType?: ProductType;
   title: string;
@@ -274,11 +280,12 @@ export function createProduct(db: DB, input: ProductInput): AdminProductDto {
     const genreId = input.genreName ? upsertGenre(db, input.genreName) : null;
     const info = db
       .prepare(
-        `INSERT INTO products (product_type, title, title_search, platform, generation, genre_id, condition, price_kopecks, stock,
+        `INSERT INTO products (original_price_kopecks, product_type, title, title_search, platform, generation, genre_id, condition, price_kopecks, stock,
            description, image_url, is_active, is_demo, purchase_price_kopecks, search_keywords, arrived_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
       )
       .run(
+        input.originalPriceKopecks ?? null,
         input.productType ?? 'game',
         input.title,
         normalizeSearch(input.title),
@@ -304,9 +311,10 @@ export function createProduct(db: DB, input: ProductInput): AdminProductDto {
 export function updateProduct(db: DB, id: number, input: ProductInput): AdminProductDto {
   return db.transaction(() => {
     const genreId = input.genreName ? upsertGenre(db, input.genreName) : null;
+    if (input.originalPriceKopecks === undefined) checkClearancePrice(db, id, input.priceKopecks);
     const info = db
       .prepare(
-        `UPDATE products SET product_type = COALESCE(?, product_type), title = ?, title_search = ?, platform = ?, generation = ?, genre_id = ?, condition = ?,
+        `UPDATE products SET original_price_kopecks = CASE WHEN ? THEN ? ELSE original_price_kopecks END, product_type = COALESCE(?, product_type), title = ?, title_search = ?, platform = ?, generation = ?, genre_id = ?, condition = ?,
            price_kopecks = ?, stock = ?, description = ?, image_url = ?, is_active = ?,
            purchase_price_kopecks = CASE WHEN ? THEN ? ELSE purchase_price_kopecks END,
            search_keywords = COALESCE(?, search_keywords),
@@ -314,6 +322,8 @@ export function updateProduct(db: DB, id: number, input: ProductInput): AdminPro
          WHERE id = ? AND deleted_at IS NULL`,
       )
       .run(
+        input.originalPriceKopecks !== undefined ? 1 : 0,
+        input.originalPriceKopecks ?? null,
         input.productType ?? null,
         input.title,
         normalizeSearch(input.title),
@@ -338,6 +348,12 @@ export function updateProduct(db: DB, id: number, input: ProductInput): AdminPro
   })();
 }
 
+function checkClearancePrice(db: DB, id: number, price: number) {
+  if (db.prepare('SELECT 1 FROM products WHERE id=? AND original_price_kopecks <= ?').get(id, price)) {
+    throw new HttpError(400, 'INVALID_PRICE', 'Цена продажи должна быть ниже цены до уценки');
+  }
+}
+
 /** Быстрое изменение цены/остатка из списка товаров. */
 export function patchProduct(
   db: DB,
@@ -347,6 +363,7 @@ export function patchProduct(
   const sets: string[] = [];
   const args: (number | null)[] = [];
   if (patch.priceKopecks !== undefined) {
+    checkClearancePrice(db, id, patch.priceKopecks);
     sets.push('price_kopecks = ?');
     args.push(patch.priceKopecks);
   }

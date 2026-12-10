@@ -48,18 +48,19 @@ export function Layout() {
 
   return (
     <div className="app">
-      <header className="topbar">
+      <header className={isAdmin ? "topbar" : "topbar brand-bar"}>
         {!inTelegram && !isRoot && (
           <button type="button" className="icon-btn" onClick={goBack} aria-label="Назад">
             ←
           </button>
         )}
         <Link to={isAdmin ? '/admin' : '/'} className="topbar-title">
-          {isAdmin ? 'Управление магазином' : (config?.shopName ?? 'OPENGAMER')}
+          {isAdmin ? 'Управление магазином' : <img className="brand-logo" src="/opengamer-brand.jpg" alt={config?.shopName ?? 'OPENGAMER'} />}
         </Link>
+        {!isAdmin && inTelegram && <Link className="cart-link" to="/favorites" aria-label="Избранное">♡</Link>}
         {!isAdmin && (
           <Link to="/cart" className="cart-link" aria-label={`Корзина, товаров: ${cart.count}`}>
-            <span aria-hidden>🛒</span>
+            <svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 3h3l3 13h11l3-10H6"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg>
             {cart.count > 0 && <span className="cart-count">{cart.count}</span>}
           </Link>
         )}

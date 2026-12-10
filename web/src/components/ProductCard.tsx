@@ -24,6 +24,7 @@ export function ProductCard({ product }: { product: Product }) {
         <Cover product={product} />
         <div className="product-body">
           <div className="badges">
+            {product.originalPriceKopecks != null && <span className="badge clearance-badge">Уценка</span>}
             {product.isNew && <span className="badge badge-new">✨ Новое поступление</span>}
             <span className={`badge badge-${product.platform}`}>{platformLabel(product)}</span>
             {!isPlayStationService(product.productType) && <span className="badge">{CONDITION_LABEL[product.condition]}</span>}
@@ -32,8 +33,9 @@ export function ProductCard({ product }: { product: Product }) {
           <h3 className="product-title">{product.title}</h3>
           {product.productType !== 'game' && <div className="muted small">{productLabels[product.productType]}</div>}
           {product.productType === 'game' && product.genre && <div className="muted small">{product.genre.name}</div>}
-          {product.description && <p className="product-desc">{product.description}</p>}
-          <ProductPrice base={product.priceKopecks} sale={sale} />
+          {(product.originalPriceKopecks ? product.consoleDetails?.defects : product.description) &&
+            <p className="product-desc">{product.originalPriceKopecks ? product.consoleDetails?.defects : product.description}</p>}
+          <ProductPrice original={product.originalPriceKopecks} base={product.priceKopecks} sale={sale} />
           <StockText stock={product.stock} />
         </div>
       </Link>

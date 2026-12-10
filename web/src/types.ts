@@ -9,6 +9,7 @@ export interface Product {
   parts?: {title:string;price:number;quantity:number}[];
   sku: string;
   sale?: { priceKopecks: number; percent: number; expires: string; fixed: boolean };
+  originalPriceKopecks?: number;
   consoleDetails?: Partial<ConsoleDetails>;
   id: number;
   title: string;

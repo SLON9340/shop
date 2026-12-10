@@ -141,6 +141,7 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
       products: listAdminProducts(db, {
         q: q.q || undefined,
         platform: q.platform, generation: q.generation, productType: q.productType,
+        clearance: q.clearance,
         lowStockMax: q.lowStock ? config.lowStockThreshold : undefined,
       }),
     };

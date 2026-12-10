@@ -63,6 +63,7 @@ export const productQuerySchema = z.object({
   inStock: boolish.optional(),
   minPrice: z.coerce.number().int().min(0).max(MAX_KOPECKS).optional(),
   maxPrice: z.coerce.number().int().min(0).max(MAX_KOPECKS).optional(),
+  clearance: boolish.optional(),
   newOnly: boolish.optional(),
   sort: z.enum(['default', 'price_asc', 'price_desc', 'new']).optional().catch(undefined),
 });
@@ -92,6 +93,7 @@ export const productInputSchema = z
   .object({
     sku: skuSchema.optional(),
     title: text(1, 150),
+    originalPriceKopecks: z.number().int().positive().max(MAX_KOPECKS).nullable().optional(),
     consoleDetails: consoleDetailsSchema.optional(),
     productType: z.enum(productTypes).optional(),
     platform: z.enum(['playstation', 'switch']),
@@ -107,6 +109,10 @@ export const productInputSchema = z
     searchKeywords: text(0, 300).optional(),
   })
   .superRefine((v, ctx) => {
+    if (v.originalPriceKopecks != null) {
+      if (v.originalPriceKopecks <= v.priceKopecks) ctx.addIssue({code:'custom', path:['originalPriceKopecks'], message:'Укажите цену выше цены продажи'});
+      if (!v.consoleDetails?.defects) ctx.addIssue({code:'custom', path:['defects'], message:'Опишите причину уценки'});
+    }
     if ((v.productType === 'psn' || v.productType === 'ps_plus') && v.platform !== 'playstation') {
       ctx.addIssue({ code: 'custom', path: ['platform'], message: 'Выберите PlayStation для этой услуги' });
     }
@@ -128,7 +134,7 @@ export const productPatchSchema = z.object({
   purchasePriceKopecks: z.number().int().min(0).max(MAX_KOPECKS).nullable().optional(),
 });
 
-export const adminProductQuerySchema = productQuerySchema.pick({ platform: true, generation: true, productType: true }).extend({
+export const adminProductQuerySchema = productQuerySchema.pick({ clearance: true, platform: true, generation: true, productType: true }).extend({
   q: text(0, 100).optional(),
   lowStock: boolish.optional(),
 });

@@ -62,6 +62,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
         inStock: q.inStock,
         minPriceKopecks: q.minPrice,
         maxPriceKopecks: q.maxPrice,
+        clearance: q.clearance,
         newOnly: q.newOnly,
         sort: q.sort,
         newDays: config.newArrivalDays,

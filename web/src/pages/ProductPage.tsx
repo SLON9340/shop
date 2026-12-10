@@ -60,13 +60,14 @@ export function ProductPage() {
       <Cover product={product} size="large" />
       <div className="card">
         <div className="badges">
+          {product.originalPriceKopecks != null && <span className="badge clearance-badge">Уценка</span>}
           {product.isNew && <span className="badge badge-new">✨ Новое поступление</span>}
           <span className={`badge badge-${product.platform}`}>{platformLabel(product)}</span>
           {!isPlayStationService(product.productType) && <span className="badge">{CONDITION_LABEL[product.condition]}</span>}
           {product.isDemo && <span className="badge badge-demo">Тестовый товар</span>}
         </div>
         <h1 className="product-page-title">{product.title}</h1>
-        <ProductPrice base={product.priceKopecks} sale={sale} large />
+        <ProductPrice original={product.originalPriceKopecks} base={product.priceKopecks} sale={sale} large />
         <StockText stock={product.stock} />
         {inTelegram && <WatchControls key={product.id} id={product.id} stock={product.stock}/>}
         {!!product.parts?.length && <section><h2>Состав комплекта</h2><ul>{product.parts.map(p=><li key={p.title}>{p.title} × {p.quantity}</li>)}</ul>
@@ -86,8 +87,13 @@ export function ProductPage() {
 
         {product.description && <p className="description">{product.description}</p>}
         {product.consoleDetails && <>
+          {product.originalPriceKopecks != null && <h2 className="section-title">Причина уценки и фото состояния</h2>}
           <dl className="specs">{([['model','Модель'],['storage','Накопитель'],['kit','Комплектация'],['defects','Состояние и дефекты'],['warranty','Гарантия']] as const).map(([key,label])=>product.consoleDetails?.[key] && <div key={key}><dt>{label}</dt><dd>{product.consoleDetails[key]}</dd></div>)}</dl>
-          {product.consoleDetails.photos?.map((url,i)=><a key={url} href={url} target="_blank" rel="noopener noreferrer"><img src={url} alt={product.title+' · фото '+(i+1)} loading="lazy" style={{width:'100%',height:'auto'}}/></a>)}
+          {!!product.consoleDetails.photos?.length && <div className="condition-gallery" aria-label="Фотографии экземпляра">
+            {product.consoleDetails.photos.map((url, i) => <a key={url} href={url} target="_blank" rel="noopener noreferrer">
+              <img src={url} alt={product.title + ' · состояние, фото ' + (i + 1)} loading="lazy" />
+            </a>)}
+          </div>}
         </>}
 
         {inCart > 0 && (

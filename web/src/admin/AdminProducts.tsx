@@ -21,6 +21,7 @@ export function AdminProducts() {
   const [q, setQ] = useState('');
   const [productType, setProductType] = useState('');
   const [system, setSystem] = useState('');
+  const [clearance, setClearance] = useState(false);
   const [lowOnly, setLowOnly] = useState(false);
   const [summary, setSummary] = useState<Summary | null>(null);
   const latest = useRef(0);
@@ -29,14 +30,14 @@ export function AdminProducts() {
     const request = ++latest.current;
     setError(null);
     const query = {
-      q, productType, lowStock: lowOnly ? 'true' : '',
+      q, productType, clearance: clearance ? 'true' : '', lowStock: lowOnly ? 'true' : '',
       platform: system.startsWith('PS') ? 'playstation' : system,
       generation: system.startsWith('PS') ? system : '',
     };
     api<{ products: AdminProduct[]; lowStockThreshold: number }>('/api/admin/products', { query })
       .then(result => { if (request === latest.current) setData(result); })
       .catch((e: Error) => { if (request === latest.current) setError(e.message); });
-  }, [q, lowOnly, productType, system]);
+  }, [q, clearance, lowOnly, productType, system]);
 
   useEffect(() => {
     const t = setTimeout(load, 250);
@@ -91,6 +92,7 @@ export function AdminProducts() {
             <option value="switch">Nintendo Switch 2</option>
           </select>
         </label>
+        <label className="check"><input type="checkbox" checked={clearance} onChange={e => setClearance(e.target.checked)} />Только уценка</label>
         <ProductTypeSelect value={productType} onChange={setProductType} all />
       </div>
       <label className="check">
@@ -164,7 +166,7 @@ function AdminProductRow({ product, threshold, onSaved }: { product: AdminProduc
       <Cover product={product} size="thumb" />
       <div className="admin-row-main">
         <Link to={`/admin/products/${product.id}`} className="cart-row-title">
-          {product.title}
+          {product.title} {product.originalPriceKopecks != null && <span className="badge clearance-badge">Уценка</span>}
         </Link>
         <div className="muted small">Артикул {product.sku}</div>
         <div className="badges">

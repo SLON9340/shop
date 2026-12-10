@@ -27,7 +27,8 @@ export function App() {
         <BrowserRouter>
           <Routes>
             <Route element={<Layout />}>
-              <Route index element={<Catalog />} />
+              <Route index element={<Catalog key="catalog" />} />
+              <Route path="clearance" element={<Catalog key="clearance" clearance />} />
               <Route path="product/:id" element={<ProductPage />} />
               <Route path="cart" element={<CartPage />} />
               <Route path="checkout" element={<CheckoutPage />} />

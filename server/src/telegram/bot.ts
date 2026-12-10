@@ -57,6 +57,7 @@ function catalogKeyboard(config: AppConfig, admin: boolean) {
     [link('Открыть ' + config.shopName, '/')],
     ['PS3', 'PS4', 'PS5'].map(g => link(g, '/?platform=playstation&generation=' + g)),
     [link('Nintendo Switch 2', '/?platform=switch')],
+    [link('Уценка', '/clearance')],
     [category('Игры', 'game'), category('Консоли', 'console')],
     [category('Геймпады', 'controller'), category('Зарядки', 'charger'), category('Аксессуары', 'accessory')],
     [category('Аккаунты PSN', 'psn'), category('Подписки PS Plus', 'ps_plus')],
