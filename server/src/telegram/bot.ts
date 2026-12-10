@@ -195,6 +195,22 @@ export async function telegramWebhookRoutes(app: FastifyInstance, ctx: AppContex
     }
     const update = req.body as TgUpdate;
     if (!update || typeof update.update_id !== 'number') return { ok: true };
+    const callback = (req.body as {callback_query?: {id:string;data?:string;from:{id:number;first_name:string};message?:{chat:{id:number};message_id:number}}}).callback_query;
+    if (callback) {
+      const match = /^claim:(\d+)$/.exec(callback.data ?? '');
+      const msg = callback.message;
+      let text = 'Доступно администраторам группы';
+      if (match && msg && String(msg.chat.id) === config.ownerChatId && config.adminTelegramIds.has(callback.from.id)) {
+        const id = Number(match[1]);
+        const actor = callback.from.first_name.slice(0,40) + ' (' + callback.from.id + ')';
+        ctx.db.prepare("UPDATE orders SET assignee=? WHERE id=? AND assignee IS NULL AND status='new'").run(actor,id);
+        const row = ctx.db.prepare('SELECT assignee FROM orders WHERE id=?').get(id) as {assignee:string|null}|undefined;
+        text = row?.assignee ? 'Ответственный: '+row.assignee : 'Заказ уже закрыт для назначения';
+        await api.call('editMessageReplyMarkup',{chat_id:msg.chat.id,message_id:msg.message_id,reply_markup:{inline_keyboard:[[{text,callback_data:'owner:'+id}]]}}).catch(()=>{});
+      } else if (callback.data?.startsWith('owner:')) text='Ответственный указан в сообщении';
+      await api.call('answerCallbackQuery',{callback_query_id:callback.id,text});
+      return {ok:true};
+    }
     // Telegram повторяет доставку, если ответ задержался: одно обновление обрабатываем один раз.
     if (seen.includes(update.update_id)) return { ok: true };
     seen.push(update.update_id);
@@ -212,7 +228,7 @@ export async function registerWebhook(config: AppConfig, api: TelegramApi, log: 
     await api.call('setWebhook', {
       url: `${base}/api/telegram/webhook`,
       secret_token: webhookSecret(config.botToken),
-      allowed_updates: ['message'],
+      allowed_updates: ['message','callback_query'],
       max_connections: 5,
     });
     log.info('Вебхук Telegram-бота зарегистрирован: бот принимает накладные от администраторов');

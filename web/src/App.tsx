@@ -1,4 +1,6 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { AdminBundles } from './admin/AdminBundles';
+import { WatchList } from './pages/WatchList';
 import { AdminGate } from './admin/AdminGate';
 import { AdminActivity, AdminPromotions } from './admin/AdminMarketing';
 import { AdminOrderDetail } from './admin/AdminOrderDetail';
@@ -30,9 +32,11 @@ export function App() {
               <Route path="cart" element={<CartPage />} />
               <Route path="checkout" element={<CheckoutPage />} />
               <Route path="order/done" element={<OrderDone />} />
+              <Route path="favorites" element={<WatchList />} />
               <Route path="orders" element={<MyOrders />} />
               <Route path="admin" element={<AdminGate />}>
                 <Route index element={<AdminProducts />} />
+                <Route path="bundles" element={<AdminBundles />} />
                 <Route path="promotions" element={<AdminPromotions />} />
                 <Route path="activity" element={<AdminActivity />} />
                 <Route path="products/new" element={<AdminProductForm />} />

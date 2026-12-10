@@ -13,7 +13,8 @@ import { formatRub } from '../format';
 import { CONDITION_LABEL, platformLabel } from '../labels';
 import { isPlayStationService, productLabels } from '../productTypes';
 import { useShop } from '../shop';
-import { haptic, openSellerChat } from '../telegram';
+import { WatchControls } from './WatchList';
+import { inTelegram, haptic, openSellerChat } from '../telegram';
 import type { Product } from '../types';
 
 export function ProductPage() {
@@ -67,6 +68,10 @@ export function ProductPage() {
         <h1 className="product-page-title">{product.title}</h1>
         <ProductPrice base={product.priceKopecks} sale={sale} large />
         <StockText stock={product.stock} />
+        {inTelegram && <WatchControls key={product.id} id={product.id} stock={product.stock}/>}
+        {!!product.parts?.length && <section><h2>Состав комплекта</h2><ul>{product.parts.map(p=><li key={p.title}>{p.title} × {p.quantity}</li>)}</ul>
+          {product.parts.reduce((sum,p)=>sum+p.price*p.quantity,0)>(sale?.priceKopecks??product.priceKopecks) &&
+          <p>Экономия {formatRub(product.parts.reduce((sum,p)=>sum+p.price*p.quantity,0)-(sale?.priceKopecks??product.priceKopecks))}</p>}</section>}
 
         <dl className="specs">
           <dt>Артикул</dt><dd>{product.sku}</dd>

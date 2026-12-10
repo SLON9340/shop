@@ -1,0 +1,55 @@
+import {it,expect,vi} from 'vitest';
+import {makeApp,orderBody,tma,ADMIN_TG_ID,BOT_TOKEN,stockOf} from './helpers.js';
+import {notifyWatches} from '../src/services/storeExtras.js';
+import {changeOrderStatus} from '../src/services/orders.js';
+import {webhookSecret,type TelegramApi} from '../src/telegram/botApi.js';
+const headers={authorization:tma(ADMIN_TG_ID)};
+it('reserves shared components and restores them on cancellation',async()=>{
+  const {app,product,db}=await makeApp();
+  const a=product('A',4), b=product('B',1);
+  const created=await app.inject({method:'POST',url:'/api/admin/bundles',headers,payload:{title:'AB',price:10000,parts:[{sku:a.sku,quantity:2},{sku:b.sku,quantity:1}]}});
+  const id=created.json().id;
+  expect(stockOf(db,id)).toBe(1);
+  const items=[{productId:id,quantity:1}];
+  const conflict=await app.inject({method:'POST',url:'/api/cart/check',payload:{items:[...items,{productId:b.id,quantity:1}]}});
+  expect(conflict.json().ok).toBe(false);
+  const order=(await app.inject({method:'POST',url:'/api/orders',payload:orderBody(items)})).json().order;
+  expect([stockOf(db,id),stockOf(db,a.id),stockOf(db,b.id)]).toEqual([0,2,0]);
+  expect((await app.inject({url:'/api/products'})).json().products.some((p:{id:number})=>p.id===id)).toBe(false);
+  changeOrderStatus(db,order.id,'cancelled','admin:test','');
+  expect([stockOf(db,id),stockOf(db,a.id),stockOf(db,b.id)]).toEqual([1,4,1]);
+  await app.close();
+});
+it('notifies once on restock and again only on a price decrease',async()=>{
+  const ctx=await makeApp({APP_URL:'https://example.com'});
+  const p=ctx.product('Игра',0,10000);
+  const telegram={call:vi.fn().mockResolvedValue(true)} as unknown as TelegramApi;
+  const sub=await ctx.app.inject({method:'PUT',url:'/api/watches/'+p.id,headers,payload:{favorite:true,stock_alert:true,price_alert:true}});
+  expect(sub.statusCode).toBe(200);
+  expect((await ctx.app.inject({url:'/api/admin/demand',headers})).json().items[0].waiting).toBe(1);
+  const poll=()=>notifyWatches({...ctx,telegram,notifier:{send:async()=>{}}});
+  await poll();
+  expect(telegram.call).not.toHaveBeenCalled();
+  ctx.db.prepare('UPDATE products SET stock=1 WHERE id=?').run(p.id);
+  await poll();await poll();
+  expect(telegram.call).toHaveBeenCalledTimes(1);
+  await ctx.app.inject({method:'POST',url:'/api/admin/promotions',headers,payload:{title:'Акция',code:null,kind:'percent',amount:20,expires:new Date(Date.now()+3600000).toISOString()}});
+  await poll();await poll();
+  expect(telegram.call).toHaveBeenCalledTimes(2);
+  expect(telegram.call).toHaveBeenLastCalledWith('sendMessage',expect.objectContaining({text:expect.stringContaining('Акция до')}));
+  await ctx.app.close();
+});
+it('accepts a claim only from an admin in the order group and keeps the first owner',async()=>{
+  const telegram={call:vi.fn().mockResolvedValue(true)} as unknown as TelegramApi;
+  const {app,db,product}=await makeApp({OWNER_CHAT_ID:'-77',ADMIN_TELEGRAM_IDS:'1001,1002'},telegram);
+  const p=product('A',2);
+  const order=(await app.inject({method:'POST',url:'/api/orders',payload:orderBody([{productId:p.id,quantity:1}])})).json().order;
+  const claim=(user:number,chat:number)=>app.inject({method:'POST',url:'/api/telegram/webhook',headers:{'x-telegram-bot-api-secret-token':webhookSecret(BOT_TOKEN)},payload:{
+    update_id:user,callback_query:{data:'claim:'+order.id,id:'cb',from:{id:user,first_name:'Иван'},message:{message_id:4,chat:{id:chat}}}}});
+  await claim(1003,-77);await claim(1001,-12);
+  const owner=()=>db.prepare('SELECT assignee FROM orders WHERE id=?').get(order.id);
+  expect(owner()).toEqual({assignee:null});
+  await claim(1001,-77);await claim(1002,-77);
+  expect(owner()).toEqual({assignee:'Иван (1001)'});
+  await app.close();
+});

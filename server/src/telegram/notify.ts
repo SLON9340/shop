@@ -2,7 +2,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { formatRub } from '../money.js';
 
 export interface Notifier {
-  send(text: string): Promise<void>;
+  send(text: string, orderId?: number): Promise<void>;
 }
 
 export function escapeHtml(s: string): string {
@@ -27,13 +27,14 @@ export function createTelegramNotifier(
     };
   }
   return {
-    async send(text) {
+    async send(text, orderId) {
       try {
         const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             chat_id: chatId,
+            ...(orderId && {reply_markup:{inline_keyboard:[[{text:'Взять заказ',callback_data:'claim:'+orderId}]]}}),
             text,
             parse_mode: 'HTML',
             link_preview_options: { is_disabled: true },

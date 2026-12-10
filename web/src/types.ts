@@ -6,6 +6,7 @@ export type OrderStatus = 'new' | 'confirmed' | 'ready' | 'shipped' | 'completed
 
 export interface ConsoleDetails {model:string;storage:string;kit:string;defects:string;warranty:string;photos:string[]}
 export interface Product {
+  parts?: {title:string;price:number;quantity:number}[];
   sku: string;
   sale?: { priceKopecks: number; percent: number; expires: string; fixed: boolean };
   consoleDetails?: Partial<ConsoleDetails>;

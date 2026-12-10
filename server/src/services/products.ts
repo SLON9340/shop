@@ -150,7 +150,7 @@ function compareRows(sort: ProductSort): (a: ProductRow, b: ProductRow) => numbe
 function queryProducts(db: DB, f: ProductFilter): ProductRow[] {
   const where: string[] = ['p.deleted_at IS NULL'];
   const args: (string | number)[] = [];
-  if (!f.includeInactive) where.push('p.is_active = 1');
+  if (!f.includeInactive) where.push('p.is_active = 1 AND (p.stock>0 OR p.id NOT IN (SELECT bundle_id FROM bundle_parts))');
   if (f.platform) {
     where.push('p.platform = ?');
     args.push(f.platform);
@@ -380,7 +380,7 @@ export function deleteProduct(db: DB, id: number): { mode: 'hard' | 'soft'; imag
       | { image_url: string | null }
       | undefined;
     if (!row) throw new HttpError(404, 'NOT_FOUND', 'Товар не найден');
-    const used = db.prepare('SELECT 1 FROM order_items WHERE product_id = ? UNION ALL SELECT 1 FROM promotions WHERE product_id = ? LIMIT 1').get(id,id);
+    const used = db.prepare('SELECT 1 FROM bundle_parts WHERE part_id=?').get(id) || db.prepare('SELECT 1 FROM order_items WHERE product_id = ? UNION ALL SELECT 1 FROM promotions WHERE product_id = ? LIMIT 1').get(id,id);
     if (used) {
       db.prepare(
         `UPDATE products SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), is_active = 0 WHERE id = ?`,

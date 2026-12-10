@@ -66,6 +66,7 @@ export function AdminGate() {
           Заказы
         </NavLink>
         <NavLink to="/admin/promotions" className="tab">Акции</NavLink>
+        <NavLink to="/admin/bundles" className="tab">Комплекты и спрос</NavLink>
         <NavLink to="/admin/activity" className="tab">Журнал</NavLink>
         <NavLink to="/" className="tab">
           Магазин

@@ -74,7 +74,8 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
     const { id } = idParamSchema.parse(req.params);
     const product = getProduct(db, id, config.newArrivalDays);
     if (!product) throw new HttpError(404, 'NOT_FOUND', 'Товар не найден');
-    return { product: catalogPrices(db, [product], pricingUser(req))[0] };
+    const parts=db.prepare('SELECT p.title,p.price_kopecks AS price,b.quantity FROM bundle_parts b JOIN products p ON p.id=b.part_id WHERE bundle_id=? ORDER BY b.rowid').all(id);
+    return { product: {...catalogPrices(db, [product], pricingUser(req))[0], parts} };
   });
 
   app.post('/api/cart/check', async (req) => {
@@ -125,7 +126,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext) {
             telegramId: user?.id ?? null,
             items: order.items.map((i) => ({ title: i.title, quantity: i.quantity, unitPriceKopecks: i.unitPriceKopecks })),
           },
-        ),
+        ), order.id,
       );
       void notifyCustomer(telegram, config, order, 'new', req.log);
     }

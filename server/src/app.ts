@@ -1,3 +1,4 @@
+import { storeExtras, notifyWatches } from './services/storeExtras.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -69,6 +70,13 @@ export async function buildApp(opts: {
     return reply.code(500).send({ error: { code: 'INTERNAL', message: 'Внутренняя ошибка сервера' } });
   });
 
+  storeExtras(app,ctx);
+  let running: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    if (!running && telegram) running = notifyWatches(ctx).catch(err => app.log.warn({err}, 'Проверка подписок')).finally(() => { running=undefined; });
+  }, 60000);
+  timer.unref();
+  app.addHook('onClose',async()=>{clearInterval(timer);await running;});
   await app.register(multipart);
 
   app.get('/api/health', async () => {

@@ -141,6 +141,7 @@ export function Catalog() {
         <h1>{config?.shopName ?? 'OPENGAMER'}</h1>
         <p className="muted">{config?.shopDescription}</p>
         <div className="hero-actions">
+          {inTelegram && <Link className="btn btn-secondary btn-sm" to="/favorites">♡ Избранное</Link>}
           {config?.sellerUsername && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => openSellerChat(config.sellerUsername)}>
               💬 Написать продавцу

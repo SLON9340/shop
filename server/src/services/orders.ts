@@ -81,6 +81,19 @@ export function checkCart(db: DB, items: CartItemInput[], code = '', userId: num
       problem: p.stock <= 0 ? 'NOT_AVAILABLE' : p.stock < quantity ? 'INSUFFICIENT_STOCK' : null,
     };
   });
+  const remaining = new Map<number, number>();
+  const components = db.prepare('SELECT p.id,p.stock,b.quantity FROM bundle_parts b JOIN products p ON p.id=b.part_id WHERE bundle_id=?');
+  for (const line of lines) {
+    if (line.problem) continue;
+    const parts = components.all(line.productId) as {id:number;stock:number;quantity:number}[];
+    if (!parts.length) parts.push({id:line.productId,stock:line.available,quantity:1});
+    for (const p of parts) {
+      const available=remaining.get(p.id) ?? p.stock;
+      line.available=Math.min(line.available,Math.floor(available/p.quantity));
+    }
+    if (line.available<line.requested) line.problem='INSUFFICIENT_STOCK';
+    else for (const p of parts) remaining.set(p.id,(remaining.get(p.id) ?? p.stock)-p.quantity*line.requested);
+  }
   const totalKopecks = lines
     .filter((l) => l.problem === null)
     .reduce((sum, l) => sum + l.unitPriceKopecks * l.requested, 0);
@@ -175,6 +188,14 @@ export function createOrder(db: DB, input: CreateOrderInput, userId: number | nu
        WHERE id = ? AND stock >= ? AND is_active = 1 AND deleted_at IS NULL`,
     );
     for (const line of check.lines) {
+      const parts = db.prepare('SELECT part_id, quantity FROM bundle_parts WHERE bundle_id=?').all(line.productId) as {part_id:number;quantity:number}[];
+      if (parts.length) {
+        for (const part of parts) {
+          const count = part.quantity * line.requested;
+          if (!decrement.run(count,part.part_id,count).changes) throw new HttpError(409,'STOCK_CONFLICT','Недостаточно компонентов комплекта');
+        }
+        continue;
+      }
       const res = decrement.run(line.requested, line.productId, line.requested);
       if (res.changes !== 1) {
         // Исключение откатывает всю транзакцию, включая уже сделанные списания.
@@ -358,7 +379,11 @@ export function changeOrderStatus(db: DB, orderId: number, to: OrderStatus, chan
       const restore = db.prepare(
         `UPDATE products SET stock = stock + ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
       );
-      for (const item of loadItems(db, orderId)) restore.run(item.quantity, item.productId);
+      for (const item of loadItems(db, orderId)) {
+        const parts = db.prepare('SELECT part_id,quantity FROM bundle_parts WHERE bundle_id=?').all(item.productId) as {part_id:number;quantity:number}[];
+        if (!parts.length) restore.run(item.quantity,item.productId);
+        for (const part of parts) restore.run(part.quantity*item.quantity,part.part_id);
+      }
       db.prepare('UPDATE orders SET stock_returned = 1 WHERE id = ?').run(orderId);
     }
     db.prepare(`UPDATE orders SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`).run(
