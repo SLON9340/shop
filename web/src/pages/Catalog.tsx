@@ -63,7 +63,7 @@ export function Catalog() {
           const next = new URLSearchParams(prev);
           if (value) next.set(key, value);
           else next.delete(key);
-          if (key === 'platform' && value !== 'playstation') next.delete('generation');
+          if (key === 'platform') next.delete('generation');
           return next;
         },
         { replace: true },
@@ -137,8 +137,8 @@ export function Catalog() {
 
   return (
     <div className="page">
-      <section className="hero card">
-        <h1>{config?.shopName ?? 'OPENGAMER'}</h1>
+      <section className="hero card winter-hero">
+        <div className="winter-banner"><h1>С Новым<br />годом!</h1></div>
         <p className="muted">{config?.shopDescription}</p>
         <div className="hero-actions">
           {inTelegram && <Link className="btn btn-secondary btn-sm" to="/favorites">♡ Избранное</Link>}
@@ -160,13 +160,13 @@ export function Catalog() {
         </div>
       </section>
 
-      <section className="card stack" aria-label="О магазине">
+      <details className="card winter-about"><summary>О магазине и наши ссылки</summary><div className="stack">
         <a href="https://www.avito.ru/user/d739b5689700ac146eb10ba82fe469eb/profile?src=sharing" target="_blank" rel="noopener noreferrer">🛍️ Магазин на Авито</a>
         <a href="https://t.me/OPENGAMER5" target="_blank" rel="noopener noreferrer" onClick={e => {
           if (inTelegram) { e.preventDefault(); openSellerChat('OPENGAMER5'); }
         }}>📰 Новостная группа</a>
         <div>📦 Тысячи доставок, 10 лет опыта и безупречная история сделок.</div>
-      </section>
+      </div></details>
 
       {offers.filter(o=>Date.parse(o.expires)>Date.now()).map((o,i)=><article className="card" key={i}>
         <strong>{o.title} · скидка {o.kind==='percent'?o.amount+'%':formatRub(o.amount)}</strong>
@@ -187,16 +187,29 @@ export function Catalog() {
         />
       </div>
 
-      <div className="chips" role="group" aria-label="Платформа">
-        {[
-          ['', 'Все'],
-          ['playstation', 'PlayStation'],
-          ['switch', 'Nintendo Switch 2'],
-        ].map(([v, label]) => (
-          <button key={v} type="button" className={`chip ${platform === v ? 'chip-active' : ''}`} aria-pressed={platform === v} onClick={() => setParam('platform', v!)}>
+      <div className="console-filters" role="group" aria-label="Консоли">
+        {['PS3', 'PS4', 'PS5', 'Switch 2'].map(label => {
+          const isSwitch = label === 'Switch 2';
+          const selected = isSwitch ? platform === 'switch' : platform === 'playstation' && generation === label;
+          return <button type="button" key={label} aria-pressed={selected}
+            className={`chip console-chip ${selected ? 'chip-active' : ''}`}
+            onClick={() => setParams(prev => {
+              const next = new URLSearchParams(prev);
+              next.set('platform', isSwitch ? 'switch' : 'playstation');
+              if (isSwitch) next.delete('generation');
+              else next.set('generation', label);
+              return next;
+            }, { replace: true })}>
+            <span aria-hidden="true" className={'console-icon ' + (isSwitch ? 'switch-icon' : 'ps-icon')} />
             {label}
-          </button>
-        ))}
+          </button>;
+        })}
+      </div>
+      <div className="chips" role="group" aria-label="Платформа">
+        {[['', 'Все'], ['playstation', 'Все PlayStation']].map(([value,label]) =>
+          <button type="button" key={value} className={`chip ${platform === value && !generation ? 'chip-active' : ''}`}
+            aria-pressed={platform === value && !generation} onClick={() => setParam('platform', value!)}>{label}</button>
+        )}
         <button
           type="button"
           className={`chip ${newOnly ? 'chip-active' : ''}`}
@@ -209,21 +222,6 @@ export function Catalog() {
           Фильтры{activeFilters ? ` · ${activeFilters}` : ''}
         </button>
       </div>
-
-      {platform === 'playstation' && (
-        <div className="chips" role="group" aria-label="Поколение PlayStation">
-          {[
-            ['', 'Все поколения'],
-            ['PS3', 'PS3'],
-            ['PS4', 'PS4'],
-            ['PS5', 'PS5'],
-          ].map(([v, label]) => (
-            <button key={v} type="button" className={`chip ${generation === v ? 'chip-active' : ''}`} aria-pressed={generation === v} onClick={() => setParam('generation', v!)}>
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
 
       {showFilters && (
         <div className="card filters">

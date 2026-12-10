@@ -339,6 +339,25 @@ textarea {
   margin: 0 0 10px;
 }
 
+.winter-hero { overflow: hidden; }
+.winter-banner {
+  display: flex;
+  align-items: center;
+  aspect-ratio: 3 / 1;
+  background: #051532 url('/winter-arcade.webp') center / cover no-repeat;
+  border-radius: 12px;
+  padding-inline: 5%;
+  box-sizing: border-box;
+}
+.winter-banner h1 {
+  color: #effaff;
+  margin: 0;
+  font: 900 clamp(24px, 6vw, 52px)/1.02 system-ui, sans-serif;
+  letter-spacing: -.035em;
+  text-shadow: 2px 3px #174069;
+}
+.winter-about summary { cursor: pointer; font-weight: 600; }
+.winter-about[open] summary { margin-bottom: 12px; }
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
@@ -371,6 +390,11 @@ textarea {
   background: var(--section);
 }
 
+.console-filters { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) minmax(0,1.3fr); gap: 5px; }
+.console-filters .console-chip { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 5px 2px; white-space: nowrap; }
+.console-icon { width: 1.15em; height: 1.15em; flex: none; background: currentColor; mask: var(--console-icon) center / contain no-repeat; -webkit-mask: var(--console-icon) center / contain no-repeat; }
+.ps-icon { --console-icon: url('/playstation.svg'); }
+.switch-icon { --console-icon: url('/switch.svg'); }
 .chips {
   display: flex;
   gap: 8px;
