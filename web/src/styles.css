@@ -1294,9 +1294,9 @@ textarea.input {
   padding: 4px 0;
   cursor: pointer;
 }
-.brand-bar { background: #e4e3e1; color: #141414; }
+.brand-bar { background: #fff; color: #141414; }
 .brand-bar .icon-btn, .brand-bar .cart-link { color: inherit; }
-.brand-logo { display: block; width: 108px; height: 48px; object-fit: cover; object-position: center 49%; filter: contrast(1.6); mix-blend-mode: multiply; }
+.brand-logo { display: block; width: 108px; height: 48px; object-fit: cover; object-position: center 49%; filter: grayscale(1) contrast(2); }
 .condition-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
 .condition-gallery img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
 .clearance-badge { background: #ffe4af; color: #563000; }
