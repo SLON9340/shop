@@ -60,6 +60,7 @@ function catalogKeyboard(config: AppConfig, admin: boolean) {
     [link('Уценка', '/clearance')],
     [category('Игры', 'game'), category('Консоли', 'console')],
     [category('Геймпады', 'controller'), category('Зарядки', 'charger'), category('Аксессуары', 'accessory')],
+    [category('SSD-накопители', 'ssd')],
     [category('Аккаунты PSN', 'psn'), category('Подписки PS Plus', 'ps_plus')],
   ];
   if (admin) rows.push([link('Управление товарами', '/admin'), link('Поступления', '/admin/receipts')]);

@@ -144,6 +144,7 @@ export function Catalog({ clearance = false }: { clearance?: boolean }) {
         <div className="winter-banner"><h1>С Новым<br />годом!</h1></div>
         <p className="muted">{config?.shopDescription}</p>
         <div className="hero-actions">
+          <Link className="btn btn-secondary btn-sm" to="/?productType=ssd">SSD-накопители</Link>
           <Link className="btn btn-secondary btn-sm" to="/clearance">Уценка</Link>
           {config?.sellerUsername && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => openSellerChat(config.sellerUsername)}>

@@ -218,7 +218,7 @@ describe('бот: приём накладных', () => {
     const buttons = keyboard.inline_keyboard.flat();
     expect(buttons.find(b => b.text === 'PS3')?.web_app.url).toBe('https://shop.example/?platform=playstation&generation=PS3');
     expect(buttons.filter(b => b.text.includes('Switch')).map(b => b.text)).toEqual(['Nintendo Switch 2']);
-    expect(buttons.filter(b => b.web_app.url.includes('productType='))).toHaveLength(7);
+    expect(buttons.filter(b => b.web_app.url.includes('productType='))).toHaveLength(8);
     expect(buttons.some(b => b.text === 'Поступления')).toBe(id === ADMIN_TG_ID);
     await app.close();
   });

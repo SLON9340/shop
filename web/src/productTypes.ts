@@ -3,6 +3,7 @@ export const productLabels = {
   "console": "Консоли",
   "controller": "Геймпады и джойстики",
   "charger": "Зарядные устройства",
+  "ssd": "SSD-накопители",
   "accessory": "Другие аксессуары",
   "psn": "Аккаунты PSN",
   "ps_plus": "Подписки PS Plus"

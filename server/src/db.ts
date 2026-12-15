@@ -36,7 +36,7 @@ export function migrate(db: DB, dir = MIGRATIONS_DIR): string[] {
   for (const file of files) {
     if (applied.has(file)) continue;
     const sql = fs.readFileSync(path.join(dir, file), 'utf8');
-    const rebuild = file === '005_catalog_types.sql';
+    const rebuild = file === '005_catalog_types.sql' || file === '012_ssd_category.sql';
     if (rebuild) db.pragma('foreign_keys = OFF');
     try {
       const changed = db.transaction(() => {

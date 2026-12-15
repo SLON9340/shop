@@ -13,6 +13,7 @@ describe('ассортимент магазина', () => {
     const catalog = [
       ['game', 'PS3', 'Игра на диске'], ['console', 'PS3', 'Консоль Slim 160 ГБ'],
       ['console', 'PS3', 'Консоль Super Slim 500 ГБ'], ['controller', 'PS3', 'DualShock 3'],
+      ['ssd', '', 'Samsung 990 EVO Plus 1 ТБ'],
       ['charger', 'PS5', 'Зарядная станция'], ['accessory', 'switch', 'Чехол Switch 2'],
       ['psn', '', 'Создание аккаунта PSN'], ['ps_plus', '', 'PS Plus на 3 месяца'],
     ];
